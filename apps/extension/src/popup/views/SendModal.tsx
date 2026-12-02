@@ -5,6 +5,7 @@ import { CryptoIcon } from "../components/CryptoIcon";
 import { type QorTransferQuote } from "@zeni/core";
 import { formatUnits } from "ethers";
 import { TransactionExplorerLink } from "../components/TransactionExplorerLink";
+import { HandlePicker } from "../components/HandlePicker";
 
 export const SendModal: React.FC = () => {
   const { openModal, tokens, sendTokens } = useWallet();
@@ -201,6 +202,7 @@ export const SendModal: React.FC = () => {
             {/* Recipient */}
             <div>
               <label className="text-xs text-zinc-400 block mb-1">Recipient Address</label>
+              {!quote && !isSubmitting && <HandlePicker useAddress={setRecipient} />}
               <input
                 type="text"
                 placeholder="0x... or qor1..."

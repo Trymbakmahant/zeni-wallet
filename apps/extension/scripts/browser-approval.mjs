@@ -208,7 +208,7 @@ try {
   await clickText('Home'); // Aborts the pending request on unmount.
   await clickText('Split bill');
   await evaluate(`(() => {
-    const fields = document.querySelectorAll('dialog input:not([type=checkbox]), dialog textarea');
+    const fields = document.querySelectorAll('dialog label input:not([type=checkbox]), dialog label textarea');
     const values = ['Test lunch','1.000001','qor1ff44amgm07w2nrfuk6u25kfu8tlprdm2yj52dp','Lunch receipt'];
     fields.forEach((el,i) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,values[i]); el.dispatchEvent(new Event('input',{bubbles:true})); });
   })()`);

@@ -1,4 +1,5 @@
 import { AccountActivityClient, mergeAccountActivity, type ActivityCursor } from '../../../packages/core/src/rpc/activity';
+import { resolveQorexHandle } from '../../../packages/core/src/rpc/handles';
 import { resolveTransactionExplorerUrl } from '../../../packages/core/src/rpc/explorer';
 import { validateDappRequest } from '../../../packages/core/src/account/dapp';
 import { createSplit, openSplit, parseSplitUrl, splitShares, splitUrl, validateSplit } from '../../../packages/core/src/account/split';
@@ -154,6 +155,7 @@ function remember(kind: string, quote: any, noteDigest?: string) {
 }
 async function invoke(method: string, payload: any) {
   try {
+    if (method === 'resolveHandle') return resolveQorexHandle(payload.handle);
     if (method === 'explorerUrl') return resolveTransactionExplorerUrl(payload.hash);
     if (method === 'generateMnemonic') return generateNewMnemonic(128);
     if (method === 'validateMnemonic') return typeof payload.mnemonic === 'string' && isValidMnemonic(normalizeMnemonic(payload.mnemonic));

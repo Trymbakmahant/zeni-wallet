@@ -236,7 +236,8 @@ final class WalletTransactionEngine: NSObject, WKScriptMessageHandlerWithReply, 
         let isRelay = url.host == "zeni-wallet.onrender.com"
         if isRelay {
             guard url.query == nil, url.fragment == nil,
-                  url.path.range(of: #"^/v1/notes/0x[0-9a-f]{64}$"#, options: .regularExpression) != nil,
+                  (url.path.range(of: #"^/v1/notes/0x[0-9a-f]{64}$"#, options: .regularExpression) != nil ||
+                   (method == "GET" && body == nil && url.path.range(of: #"^/v1/handles/resolve/[a-z0-9_]{3,20}$"#, options: .regularExpression) != nil)),
                   (body?.count ?? 0) <= 32768 else { throw WalletEngineError.message("Invalid note relay request.") }
         } else if method == "POST" {
             if url.host == "api-testnet.qore.host" {

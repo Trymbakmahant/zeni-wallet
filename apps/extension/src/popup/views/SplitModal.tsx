@@ -3,6 +3,7 @@ import { Receipt, X } from "lucide-react";
 import { splitShares, validateSplit, type QorTransferQuote, type SplitDraft } from "@zeni/core";
 import { useWallet } from "../context/WalletContext";
 import { TransactionExplorerLink } from "../components/TransactionExplorerLink";
+import { HandlePicker } from "../components/HandlePicker";
 
 type RequestLink = { payer: string; amount: string; url: string };
 type Verified = { recipient: string; amount: string; splitId: string; receipt: { title: string; breakdown: string; total: string; count: number } };
@@ -87,6 +88,7 @@ export function SplitModal() {
           <label className="block">Bill title<input className={input} maxLength={120} value={title} onChange={e=>setTitle(e.target.value)} placeholder="Dinner with friends"/></label>
           <label className="block">Total QOR<input className={input} inputMode="decimal" value={total} onChange={e=>setTotal(e.target.value)} placeholder="18.50"/></label>
           <label className="block">Paying participants<textarea className={input} value={people} onChange={e=>setPeople(e.target.value)} placeholder="One qor1 address per line"/></label>
+          <HandlePicker useAddress={address => setPeople(current => `${current.trim()}\n${address}`.trim())} />
           <label className="block">Receipt details<textarea className={input} maxLength={2200} value={details} onChange={e=>setDetails(e.target.value)} placeholder="Items, tax, tip…"/></label>
           <p>Split equally between the addresses you enter. Each participant needs private notes enabled in Receive.</p>
           <label className="block"><input type="checkbox" checked={short} onChange={e=>setShort(e.target.checked)}/> Use short links via the encrypted relay</label>

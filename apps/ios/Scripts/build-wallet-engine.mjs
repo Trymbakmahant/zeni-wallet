@@ -11,7 +11,10 @@ const result = await build({
     fileURLToPath(new URL('../../extension/node_modules', import.meta.url)),
     fileURLToPath(new URL('../../../packages/core/node_modules', import.meta.url))
   ],
-  minify: true, legalComments: 'inline', define: { 'process.env.NODE_ENV': '"production"' }
+  minify: true, legalComments: 'inline', define: {
+    'process.env.NODE_ENV': '"production"',
+    __ZENI_QOREX_REGISTRY_KEY__: JSON.stringify(process.env.QOREX_HANDLE_REGISTRY_PUBLIC_KEY || ''),
+  }
 });
 const script = result.outputFiles[0].text.replaceAll('</script', '<\\/script');
 const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'"><script>${script}</script>`;

@@ -129,6 +129,12 @@ private struct ReceiveAssetsView: View {
             }.padding(.vertical, 8)
             ReceiveAddressRow(title: "EVM Address (0x)", address: evmAddress)
             ReceiveAddressRow(title: "Native Address (qor1)", address: cosmosAddress)
+            DisclosureGroup("Claim a QoreX @handle") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Claims require an eligible native account in the signed-in QoreX mobile app. This Ethereum-derived Zeni address is not eligible. Claiming for a different account sends payments there instead.")
+                    Link("Official QoreX claim instructions", destination: URL(string: "https://docs.qorechain.io/qorex/account-and-dashboard/#handle")!)
+                }.font(.caption).padding(.vertical, 8)
+            }
             Label("Only send assets on QoreChain Diana Testnet.", systemImage: "checkmark.shield")
                 .font(.caption).foregroundStyle(Color.zeniMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -246,6 +252,44 @@ private struct WalletAccessView: View {
     }
 }
 
+private struct HandlePicker: View {
+    let state: AppState
+    let useAddress: (String) -> Void
+    @State private var input = ""
+    @State private var busy = false
+    @State private var recipient: AppState.HandleRecipient?
+    @State private var error: String?
+
+    var body: some View {
+        DisclosureGroup("Find a friend by @handle") {
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("@friend", text: $input).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .onChange(of: input) { recipient = nil; error = nil }
+                Button(busy ? "Checking…" : "Verify handle") {
+                    busy = true; recipient = nil; error = nil
+                    Task {
+                        defer { busy = false }
+                        do { recipient = try await state.resolveHandle(input) }
+                        catch { self.error = error.localizedDescription }
+                    }
+                }
+                if let recipient {
+                    let key = "zeni.qorex.diana." + recipient.handle
+                    if let old = UserDefaults.standard.string(forKey: key), old != recipient.address {
+                        Text("Address changed. Previously: \(old). Check with your friend first.").foregroundStyle(.orange)
+                    }
+                    Text("\(recipient.handle) → \(recipient.address)").font(.caption.monospaced())
+                    Button("Confirm and use this address") {
+                        UserDefaults.standard.set(recipient.address, forKey: key)
+                        useAddress(recipient.address); input = ""; self.recipient = nil
+                    }
+                }
+                if let error { Text(error).font(.caption) }
+            }.padding(.vertical, 8).disabled(busy)
+        }.font(.subheadline)
+    }
+}
+
 private struct TransferForm: View {
     let state: AppState
     @State private var symbol = "QOR"
@@ -267,6 +311,7 @@ private struct TransferForm: View {
                     .disabled(isWorking || quote != nil)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Recipient Address").font(.caption).foregroundStyle(Color.zeniMuted)
+                    HandlePicker(state: state) { recipient = $0 }
                     TextField("0x… or qor1…", text: $recipient)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .font(.system(.subheadline, design: .monospaced))
@@ -782,6 +827,7 @@ private struct SplitBillForm: View {
                     }.padding(18).transactionCard()
                     VStack(alignment: .leading, spacing: 10) {
                         Label("Who's splitting?", systemImage: "person.2").font(.headline)
+                        HandlePicker(state: state) { participants += participants.isEmpty ? $0 : "\n" + $0 }
                         TextField("One qor1 address per line", text: $participants, axis: .vertical)
                             .lineLimit(2...5).textInputAutocapitalization(.never).autocorrectionDisabled().font(.subheadline.monospaced())
                         Divider()

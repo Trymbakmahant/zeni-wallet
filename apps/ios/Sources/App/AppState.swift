@@ -425,6 +425,16 @@ public final class AppState {
         return try await runtime.call("splitShares", payload: ["draft": draft])
     }
 
+    struct HandleRecipient: Decodable { let handle: String; let address: String }
+
+    func resolveHandle(_ handle: String) async throws -> HandleRecipient {
+        let version = sessionVersion
+        let runtime = try await publicEngine()
+        let result: HandleRecipient = try await runtime.call("resolveHandle", payload: ["handle": handle])
+        guard version == sessionVersion else { throw CancellationError() }
+        return result
+    }
+
     func createSplit(_ draft: [String: Any], short: Bool) async throws -> [SplitShare] {
         try await withSigningAuthorization(prompt: "Sign these encrypted requests (no funds will move)") {
             try await $0.call("createSplit", payload: ["draft": draft, "short": short])
