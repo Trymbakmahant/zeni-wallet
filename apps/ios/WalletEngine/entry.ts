@@ -2,7 +2,7 @@ import { AccountActivityClient, mergeAccountActivity, type ActivityCursor } from
 import { resolveTransactionExplorerUrl } from '../../../packages/core/src/rpc/explorer';
 import { validateDappRequest } from '../../../packages/core/src/account/dapp';
 import { createSplit, openSplit, parseSplitUrl, splitShares, splitUrl, validateSplit } from '../../../packages/core/src/account/split';
-import { openNote } from '../../../packages/core/src/crypto/notes';
+import { lookupKem, openNote, sealNote } from '../../../packages/core/src/crypto/notes';
 import { deliverPacket, retrievePacket } from '../../../packages/core/src/rpc/note-relay';
 import { ethers } from 'ethers';
 import { clearPqcStatusCache, fetchPqcStatus, isRegisteredPqcKey } from '@qorechain/sdk';
@@ -10,7 +10,7 @@ import { bech32ToEvmAddress, deriveAccountKeys, derivePqcKeypair, generateNewMne
 import { AmmSwapClient, swapReceivedAmount } from '../../../packages/core/src/rpc/amm';
 import { QorTransferClient } from '../../../packages/core/src/rpc/qor-transfer';
 import { NativeTxError } from '../../../packages/core/src/rpc/native-transaction';
-import { QORECHAIN_CONFIG, transactionExplorerUrl } from '../../../packages/core/src/account/constants';
+import { QORECHAIN_CONFIG, transactionExplorerUrl, transferNoteContext } from '../../../packages/core/src/account/constants';
 
 const native = (kind: string, payload: unknown) => (window as any).webkit.messageHandlers.wallet.postMessage({ kind, payload: JSON.parse(JSON.stringify(payload)) });
 // All networking goes through the native allowlist; WebKit has no network access.
@@ -40,7 +40,7 @@ let publicAccount: PublicAccount | null = null;
 let epoch = 0;
 let busy = false;
 let history: any[] = [];
-const quotes = new Map<string, { kind: string; quote: any }>();
+const quotes = new Map<string, { kind: string; quote: any; noteDigest?: string }>();
 const chainHistory = new Map<string, { items: any[]; nextCursor: ActivityCursor | null; updatedAt: number | null }>();
 const historyRequests = new Map<string, Promise<any>>();
 async function accountActivity(older: boolean) {
@@ -146,10 +146,10 @@ async function noPending(active: any) {
   await reconcile();
   if (history.some(i => i.account === active.cosmosAddress && i.status === 'PENDING')) throw new Error('A previous transaction is pending. Check Activity before sending another.');
 }
-function remember(kind: string, quote: any) {
+function remember(kind: string, quote: any, noteDigest?: string) {
   for (const [id, item] of quotes) if (item.quote.expiresAt <= Date.now()) quotes.delete(id);
   if (quotes.size >= 20) quotes.delete(quotes.keys().next().value!);
-  quotes.set(quote.id, { kind, quote });
+  quotes.set(quote.id, { kind, quote, noteDigest });
   return quote;
 }
 async function invoke(method: string, payload: any) {
@@ -205,7 +205,7 @@ async function invoke(method: string, payload: any) {
       if (!samePublicAccount(publicAccount, active)) throw new Error('Account changed. Refresh balances.');
       return { bank, evmQor: ethers.formatEther(evm) };
     }
-    const signing = ['executeSwap', 'executeTransfer', 'signDappMessage', 'preparePrivateTransfer', 'reviewKem', 'registerKem', 'createSplit', 'openSplit', 'openPaymentNote'].includes(method);
+    const signing = ['executeSwap', 'executeTransfer', 'signDappMessage', 'reviewKem', 'registerKem', 'createSplit', 'openSplit', 'openPaymentNote'].includes(method);
     const active = signing ? unlocked() : watching(), version = epoch;
     const check = () => {
       if (version !== epoch || (signing ? account !== active : publicAccount !== active)) {
@@ -284,13 +284,19 @@ async function invoke(method: string, payload: any) {
       const quote = await swapQuotes.prepareSwap(quoteAccount, payload.tokenIn, payload.tokenOut, payload.amount, payload.slippageBps);
       check(); return remember('swap', quote);
     }
-    if (method === 'prepareTransfer' || method === 'preparePrivateTransfer') {
-      if (payload.token !== 'QOR') throw new Error('Only QOR transfers are supported in this release.');
+    if (method === 'prepareTransfer') {
       await noPending(active); check();
-      const quote = method === 'preparePrivateTransfer'
-        ? await transfers.prepare(unlocked(), payload.recipient.trim(), payload.amount, payload.note)
-        : await transferQuotes.prepare(quoteAccount, payload.recipient.trim(), payload.amount);
-      check(); return remember('transfer', quote);
+      const quote = await transferQuotes.prepare(quoteAccount, payload.recipient.trim(), payload.amount, undefined, undefined, payload.token);
+      let digest: string | undefined;
+      if (payload.note) {
+        if (payload.amount === 'MAX') throw new Error('Enter an exact amount for a confidential transfer.');
+        const bytes = ethers.toUtf8Bytes(payload.note);
+        if (bytes.length > 4096) throw new Error('Private notes must be at most 4096 UTF-8 bytes.');
+        if (!await lookupKem(quote.nativeTo)) throw new Error('Ask the recipient to enable private notes in Receive.');
+        // Keep only the commitment with the quote. Signing waits for final Keychain approval.
+        digest = ethers.sha256(bytes);
+      }
+      check(); return remember('transfer', quote, digest);
     }
     const kind = method === 'executeSwap' ? 'swap' : method === 'executeTransfer' ? 'transfer' : null;
     if (!kind) throw new Error('Unsupported wallet operation.');
@@ -316,8 +322,16 @@ async function invoke(method: string, payload: any) {
         }
       }
       const observe = (stage: string) => (u: import('../../../packages/core/src/rpc/native-transaction').NativeTxUpdate) =>
-        record({ account: active.cosmosAddress, tokenIn: 'QOR', amountIn: quote.amount, recipient: quote.to, stage, nativeChain: true, hash: u.hash, status: u.status, gasCost: `${ethers.formatUnits(u.feeUqor, 6)} QOR`, error: u.error });
+        record({ account: active.cosmosAddress, tokenIn: quote.token, amountIn: quote.amount, recipient: quote.to, stage, nativeChain: true, hash: u.hash, status: u.status, gasCost: `${ethers.formatUnits(u.feeUqor, 6)} QOR`, error: u.error });
       try {
+        const digest = payload.note ? ethers.sha256(ethers.toUtf8Bytes(payload.note)) : undefined;
+        if (digest !== stored.noteDigest) throw new Error('The private note changed. Review the transfer again.');
+        if (stored.noteDigest) {
+          reviewed();
+          const packet = await sealNote(unlocked(), quote.nativeTo, 'transfer', transferNoteContext(quote.token, quote.amountUnits), payload.note);
+          reviewed();
+          quote.note = { packet, dataFeeUqor: '0' };
+        }
         const hash = await transfers.send(unlocked(), quote, reviewed, observe('registration'), observe('transfer'));
         return { hash, stage: 'transfer', status: 'CONFIRMED', explorerUrl: transactionExplorerUrl(hash) };
       } catch (error) {

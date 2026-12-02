@@ -10,6 +10,8 @@ final class MockChain: @unchecked Sendable {
     private var kemKey: Data?
     private var packets: [String: String] = [:]
     private var indexedMemo = ""
+    private var indexedDenom = "uqor"
+    private let faucetUSD = "erc20:0x97143B771D34ddb9130b807b135Ae675A5a963CA"
     var refuseNotes = false
     private var sequence = 0
     private var pendingIsRegistration = false
@@ -91,6 +93,9 @@ final class MockChain: @unchecked Sendable {
                 return try json(["found": false])
             }
             if path.contains("/spendable_balances/"), path.hasSuffix("/by_denom") {
+                if URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "denom" })?.value == faucetUSD {
+                    return try json(["balance": ["denom": faucetUSD, "amount": "2500000"]])
+                }
                 return try json(["balance": ["denom": "uqor", "amount": "10000000"]])
             }
             if path.contains("/spendable_balances/") {
@@ -128,7 +133,7 @@ final class MockChain: @unchecked Sendable {
                 let recipient = account?.cosmosAddress ?? ""
                 let message: [String: Any] = ["@type": "/cosmos.bank.v1beta1.MsgSend",
                     "from_address": indexedMemo.isEmpty ? sender : recipient, "to_address": recipient,
-                    "amount": [["denom": "uqor", "amount": indexedMemo.isEmpty ? "5000000" : "1250000"]]]
+                    "amount": [["denom": indexedDenom, "amount": indexedMemo.isEmpty ? "5000000" : "1250000"]]]
                 let tx: [String: Any] = ["body": ["messages": [message], "memo": indexedMemo],
                     "auth_info": ["fee": ["amount": [["denom": "uqor", "amount": "1000"]]]]]
                 let receipt: [String: Any] = ["code": 0, "height": "128",
@@ -140,7 +145,10 @@ final class MockChain: @unchecked Sendable {
                 guard let bytes = Data(base64Encoded: payload["tx_bytes"] ?? "") else { throw URLError(.cannotDecodeContentData) }
                 for key in packets.keys {
                     let memo = "zeni:note:relay1:" + String(key.split(separator: "/").last!)
-                    if bytes.range(of: Data(memo.utf8)) != nil { indexedMemo = memo }
+                    if bytes.range(of: Data(memo.utf8)) != nil {
+                        indexedMemo = memo
+                        indexedDenom = bytes.range(of: Data(faucetUSD.utf8)) == nil ? "uqor" : faucetUSD
+                    }
                 }
                 // Mock the registry entry from the actual MsgRegisterKEMKey encoded in the signed transaction.
                 if bytes.range(of: Data("/qorechain.pqc.v1.MsgRegisterKEMKey".utf8)) != nil,

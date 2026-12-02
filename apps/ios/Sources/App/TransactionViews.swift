@@ -265,10 +265,6 @@ private struct TransferForm: View {
                 Text("QoreChain Diana Testnet").font(.caption).foregroundStyle(Color.zeniMuted)
                 TransactionAssetPicker(title: "Asset", tokens: state.tokens, symbol: $symbol)
                     .disabled(isWorking || quote != nil)
-                if symbol != "QOR" {
-                    Text("Only QOR transfers are live. Faucet-token transfers are not supported on iPhone.")
-                        .font(.subheadline).foregroundStyle(Color.zeniMuted)
-                }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Recipient Address").font(.caption).foregroundStyle(Color.zeniMuted)
                     TextField("0x… or qor1…", text: $recipient)
@@ -279,26 +275,26 @@ private struct TransferForm: View {
                 HStack {
                     Text("Amount").font(.caption).foregroundStyle(Color.zeniMuted)
                     Spacer(minLength: 8)
-                    Text("Available: \(state.tokens.first(where: { $0.symbol == "QOR" })?.balance ?? "0") QOR")
+                    Text("Available: \(state.tokens.first(where: { $0.symbol == symbol })?.balance ?? "0") \(symbol)")
                         .font(.caption).foregroundStyle(Color.zeniMuted)
                     Spacer()
                     Button("MAX") { prepare(maximum: true) }
-                        .disabled(isWorking || quote != nil || symbol != "QOR" || recipient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(isWorking || quote != nil || !note.isEmpty || recipient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .frame(minHeight: 44)
                 }
                 TransactionAmountField(amount: $amount, symbol: symbol).disabled(isWorking || quote != nil)
-                if symbol == "QOR" {
+                Group {
                     TextField("Private payment note (optional)", text: $note, axis: .vertical)
                         .padding(14).transactionCard().disabled(isWorking || quote != nil)
                     if !note.isEmpty {
-                        Text("Only the note is private. Your wallet verifies encrypted delivery before sending QOR.").font(.caption)
+                        Text("Only the note is private. Zeni checks encrypted delivery before sending \(symbol).").font(.caption)
                     }
                 }
                 HStack {
                     Label("Network fee", systemImage: "fuelpump")
                         .foregroundStyle(Color.zeniMuted)
                     Spacer()
-                    Text(quote.map { $0.maxNetworkFee + " QOR" } ?? "Calculated on review")
+                    Text(quote.map { $0.maxNetworkFee + " QOR" } ?? "Paid in QOR · calculated on review")
                 }.font(.caption).padding(14).transactionCard()
                 if let error { TransactionErrorView(message: error) }
                 if let quote {
@@ -309,13 +305,13 @@ private struct TransferForm: View {
                             isWorking = true
                             error = nil
                             defer { isWorking = false }
-                            do { result = try await state.execute(quoteID: quote.id, isSwap: false) }
+                            do { result = try await state.execute(quoteID: quote.id, isSwap: false, note: note) }
                             catch { self.quote = nil; self.error = error.localizedDescription }
                         }
                     }
                 } else {
                     TransactionPrimaryButton(title: "Review Transfer", isWorking: isWorking) { prepare(maximum: false) }
-                        .disabled(isWorking || symbol != "QOR" || amount.isEmpty || recipient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(isWorking || amount.isEmpty || recipient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }
@@ -341,7 +337,7 @@ private struct TransferReview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Review transfer").font(.headline)
-            TransactionDetail(title: "Amount", value: quote.amount + " QOR")
+            TransactionDetail(title: "Amount", value: quote.amount + " " + quote.token)
             Text("Recipient").font(.caption).foregroundStyle(Color.zeniMuted)
             Text(quote.to).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
             TransactionDetail(title: "Maximum network fees", value: quote.maxNetworkFee + " QOR")
@@ -533,11 +529,23 @@ private struct TransactionExplorerLink: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let url { Link("View on Explorer (Testnet)", destination: url) }
-            else if loading { ProgressView("Finding explorer link…").font(.caption) }
+            if let url {
+                Link(destination: url) {
+                    HStack {
+                        Label("View on Explorer", systemImage: "safari").font(.subheadline.bold())
+                        Spacer()
+                        Image(systemName: "arrow.up.right").accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 16).frame(minHeight: 46)
+                    .foregroundStyle(.black).background(Color.zeniAccent, in: RoundedRectangle(cornerRadius: 12))
+                }.buttonStyle(.plain).accessibilityHint("Opens this transaction on the Diana testnet explorer.")
+            }
+            else if loading { ProgressView("Finding explorer link…").font(.caption).frame(minHeight: 44) }
             else {
                 Text(failed ? "Explorer lookup unavailable." : "Waiting for explorer indexing.").font(.caption)
-                Button("Retry explorer lookup") { attempt += 1 }
+                Button { attempt += 1 } label: {
+                    Label("Retry explorer lookup", systemImage: "arrow.clockwise").frame(minHeight: 44)
+                }
             }
         }
         .task(id: "\(hash)-\(attempt)") {
@@ -654,15 +662,42 @@ private struct WalletActivityRow: View {
             }
             if let error = item.error { TransactionErrorView(message: error) }
             if item.hasPrivateNote == true {
-                if let note { Label(note, systemImage: "lock.open").privacySensitive() }
+                if let note {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Label("Private note", systemImage: "lock.open").font(.caption.bold()).foregroundStyle(Color.zeniGreen)
+                            Spacer()
+                            Button("Hide") { self.note = nil }.font(.caption.bold()).frame(minHeight: 44)
+                        }
+                        Text(verbatim: note).font(.body).privacySensitive()
+                    }.padding(.horizontal, 14).padding(.bottom, 14)
+                    .background(Color.zeniGreen.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                }
                 else {
-                    Button(noteError == nil ? "Open private note" : "Retry note") {
+                    Button {
+                        loadingNote = true; noteError = nil
                         Task {
-                            loadingNote = true; defer { loadingNote = false }
+                            defer { loadingNote = false }
                             do { note = try await state.openPaymentNote(item.hash); noteError = nil }
                             catch { noteError = error.localizedDescription }
                         }
-                    }.disabled(loadingNote)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "lock.shield")
+                                .foregroundStyle(Color.zeniGreen).accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(loadingNote ? "Opening private note…" : noteError == nil ? "Open private note" : "Retry private note").font(.subheadline.bold())
+                                Text("Encrypted for your wallet").font(.caption).foregroundStyle(Color.zeniMuted)
+                            }
+                            Spacer()
+                            if loadingNote { ProgressView() }
+                            else { Image(systemName: "chevron.right").font(.caption).accessibilityHidden(true) }
+                        }
+                        .padding(14).foregroundStyle(.white)
+                        .background(Color.zeniGreen.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                        .overlay { RoundedRectangle(cornerRadius: 12).stroke(Color.zeniGreen.opacity(0.4)) }
+                    }.buttonStyle(.plain).disabled(loadingNote)
+                        .accessibilityHint("Authenticates to decrypt this note on your iPhone.")
                     if let noteError { Text(noteError).font(.caption) }
                 }
             }
@@ -734,16 +769,34 @@ private struct SplitBillForm: View {
             Picker("Split", selection: $opening) { Text("Create bill").tag(false); Text("Open request").tag(true) }.pickerStyle(.segmented)
             if !opening {
                 if shares.isEmpty {
-                    TextField("Bill title", text: $title)
-                    TextField("Total QOR", text: $total).keyboardType(.decimalPad)
-                    TextField("Paying qor1 addresses, one per line", text: $participants, axis: .vertical).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    TextField("Private receipt details", text: $details, axis: .vertical)
-                    Toggle("Short links (upload encrypted receipts)", isOn: $short)
-                    Text("Shares are divided equally. Each participant must enable private notes in Receive.").font(.caption)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("BILL TOTAL", systemImage: "receipt").font(.caption.bold()).foregroundStyle(Color.zeniMuted)
+                        HStack(alignment: .firstTextBaseline) {
+                            TextField("0.00", text: $total).keyboardType(.decimalPad)
+                                .font(.system(.largeTitle, design: .rounded).weight(.semibold)).accessibilityLabel("Total amount")
+                            Text("QOR").font(.headline).foregroundStyle(Color.zeniAccent)
+                        }
+                        Divider()
+                        TextField("What was it for?", text: $title).accessibilityLabel("Bill title")
+                        TextField("Add private receipt details", text: $details, axis: .vertical).font(.subheadline)
+                    }.padding(18).transactionCard()
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("Who's splitting?", systemImage: "person.2").font(.headline)
+                        TextField("One qor1 address per line", text: $participants, axis: .vertical)
+                            .lineLimit(2...5).textInputAutocapitalization(.never).autocorrectionDisabled().font(.subheadline.monospaced())
+                        Divider()
+                        Text("Each address pays an equal share. Participants need private notes enabled in Receive.").font(.caption).foregroundStyle(Color.zeniMuted)
+                    }.padding(16).transactionCard()
+                    Toggle(isOn: $short) {
+                        Text("Short links").font(.subheadline.bold())
+                        Text(short ? "Encrypted receipts are stored on Zeni’s relay." : "Off: each link carries its own encrypted receipt.").font(.caption).foregroundStyle(Color.zeniMuted)
+                    }.padding(.horizontal, 4)
                     Button("Review shares") { perform { shares = try await state.splitShares(draft) } }
+                        .buttonStyle(ZeniPrimaryButtonStyle()).disabled(total.isEmpty || title.isEmpty || participants.isEmpty)
                 } else {
-                    Text(title).font(.headline)
-                    Text(details).privacySensitive()
+                    Text(shares.first?.url == nil ? "Review the split" : "Your links are ready").font(.title2.bold())
+                    LabeledContent(title, value: "\(total) QOR").font(.headline)
+                    if !details.isEmpty { Text(details).font(.subheadline).foregroundStyle(Color.zeniMuted).privacySensitive() }
                     ForEach(shares) { share in
                         VStack(alignment: .leading) {
                             Text("\(share.amount) QOR").bold()
@@ -753,6 +806,7 @@ private struct SplitBillForm: View {
                     }
                     if shares.first?.url == nil {
                         Button("Sign & create links (no payment)") { perform { shares = try await state.createSplit(draft, short: short) } }
+                            .buttonStyle(ZeniPrimaryButtonStyle())
                     }
                     Button("Edit bill") { shares = [] }
                 }
@@ -781,15 +835,20 @@ private struct SplitBillForm: View {
                 }
                 Button("Open another request") { self.receipt = nil; quote = nil; link = "" }
             } else {
-                TextField("Paste a Zeni payment link", text: $link, axis: .vertical).textInputAutocapitalization(.never).autocorrectionDisabled()
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("Your private receipt", systemImage: "lock.doc").font(.headline)
+                    Text("Paste the link from the bill owner. You can see your share before deciding to pay.").font(.subheadline).foregroundStyle(Color.zeniMuted)
+                    Divider()
+                    TextField("Paste payment link", text: $link, axis: .vertical).lineLimit(2...4).font(.caption.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
+                }.padding(16).transactionCard()
                 Button("Verify & open receipt") { perform {
                     let r = try await state.openSplit(link.trimmingCharacters(in: .whitespacesAndNewlines))
                     previouslyPaid = UserDefaults.standard.bool(forKey: marker(r)); receipt = r
-                } }
+                } }.buttonStyle(ZeniPrimaryButtonStyle()).disabled(link.isEmpty)
             }
             if let error { TransactionErrorView(message: error) }
             if working { ProgressView() }
-        }.textFieldStyle(.roundedBorder).disabled(working)
+        }.textFieldStyle(.plain).disabled(working)
         .onChange(of: phase) { if phase == .background { receipt = nil; quote = nil; title = ""; details = ""; shares = [] } }
     }
 }

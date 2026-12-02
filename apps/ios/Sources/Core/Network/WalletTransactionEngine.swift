@@ -27,7 +27,8 @@ struct TransferQuote: Codable, Identifiable, Equatable {
     let maxNetworkFee: String
     let kind: String
     let nativeTo: String
-    let amountUqor: String
+    let amountUnits: String
+    let token: String
     let expiresAt: Double
     var expiration: Date { Date(timeIntervalSince1970: expiresAt / 1000) }
 

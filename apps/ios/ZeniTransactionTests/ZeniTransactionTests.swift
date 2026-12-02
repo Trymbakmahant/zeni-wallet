@@ -117,7 +117,7 @@ struct ZeniTransactionTests {
             "recipient": "0x4a6b5eed1b7f9ca98d3cb6b8aa593c3afe11b76a", "amount": "1", "token": "QOR"
         ])
         #expect(quote.kind == "native-qor")
-        #expect(quote.amountUqor == "1000000")
+        #expect(quote.amountUnits == "1000000")
         #expect(chain.broadcastCount == 0)
         engine.permitsBroadcast = true
         let result: TransactionResult = try await engine.call("executeTransfer", payload: ["quoteId": quote.id])
@@ -226,7 +226,11 @@ struct ZeniTransactionTests {
 
     @Test func encryptedSetupSplitAndPaymentUseReviewedKeysAndFailClosed() async throws {
         let phrase = referencePhrase
-        let (state, _, chain) = try await viewingFixture { _ in Data(phrase.utf8) }
+        var authentications = 0
+        let (state, _, chain) = try await viewingFixture { _ in
+            authentications += 1
+            return Data(phrase.utf8)
+        }
         let address = try #require(state.activeAccount?.cosmosAddress)
         let review = try await state.reviewPrivateNotes()
         #expect(review.registrationRequired == true)
@@ -244,17 +248,29 @@ struct ZeniTransactionTests {
             #expect(receipt.breakdown == "Private receipt" && receipt.amount == "1.25")
             #expect(!state.isUnlocked && chain.broadcastCount == 2)
         }
-        let quote = try await state.prepareTransfer(recipient: address, amount: "1.25", token: "QOR", note: "Private payment fixture")
+        let beforeReview = authentications
+        let text = "Private payment fixture"
+        let changed = try await state.prepareTransfer(recipient: address, amount: "1.25", token: "QOR", note: text)
+        #expect(authentications == beforeReview && !state.isUnlocked)
+        do { _ = try await state.execute(quoteID: changed.id, isSwap: false); Issue.record("Dropped the reviewed note") }
+        catch { #expect(error.localizedDescription.contains("private note changed")) }
+        #expect(chain.broadcastCount == 2)
+        let quote = try await state.prepareTransfer(recipient: address, amount: "1.25", token: "QOR", note: text)
         chain.refuseNotes = true
-        do { _ = try await state.execute(quoteID: quote.id, isSwap: false); Issue.record("Sent with relay offline") }
+        do { _ = try await state.execute(quoteID: quote.id, isSwap: false, note: text); Issue.record("Sent with relay offline") }
         catch { #expect(error.localizedDescription.contains("No QOR sent")) }
         #expect(chain.broadcastCount == 2)
         chain.refuseNotes = false
-        let retry = try await state.prepareTransfer(recipient: address, amount: "1.25", token: "QOR", note: "Private payment fixture")
-        let payment = try await state.execute(quoteID: retry.id, isSwap: false)
+        let beforeRetry = authentications
+        let retry = try await state.prepareTransfer(recipient: address, amount: "1.25", token: "fUSD", note: text)
+        #expect(retry.token == "fUSD" && retry.amountUnits == "1250000")
+        #expect(authentications == beforeRetry)
+        let payment = try await state.execute(quoteID: retry.id, isSwap: false, note: text)
+        #expect(authentications == beforeRetry + 1)
         #expect(payment.status == "CONFIRMED" && chain.broadcastCount == 3)
         await state.refreshActivity()
         let incoming = try #require(state.activity.first { $0.hasPrivateNote == true })
+        #expect(incoming.tokenIn == "fUSD")
         #expect(try await state.openPaymentNote(incoming.hash) == "Private payment fixture")
     }
 

@@ -371,22 +371,17 @@ public final class AppState {
     }
 
     func prepareTransfer(recipient: String, amount: String, token: String, note: String = "") async throws -> TransferQuote {
-        if !note.isEmpty {
-            return try await withSigningAuthorization(prompt: "Encrypt and sign this note (no payment yet)", keepingReview: true) { runtime in
-                try await runtime.call("preparePrivateTransfer", payload: ["recipient": recipient, "amount": amount, "token": token, "note": note])
-            }
-        }
         try requireTransactionAccount()
         let version = sessionVersion
         let runtime = try await publicEngine()
         let quote: TransferQuote = try await runtime.call("prepareTransfer", payload: [
-            "recipient": recipient, "amount": amount, "token": token
+            "recipient": recipient, "amount": amount, "token": token, "note": note
         ])
         guard version == sessionVersion else { throw CancellationError() }
         return quote
     }
 
-    func execute(quoteID: String, isSwap: Bool, validateRequest: () throws -> Void = {}) async throws -> TransactionResult {
+    func execute(quoteID: String, isSwap: Bool, note: String = "", validateRequest: () throws -> Void = {}) async throws -> TransactionResult {
         do {
             let result: TransactionResult = try await withSigningAuthorization(
                 prompt: isSwap ? "Authorize this swap in Zeni" : "Authorize this transfer in Zeni"
@@ -394,7 +389,7 @@ public final class AppState {
                 try validateRequest()
                 runtime.permitsBroadcast = true
                 defer { runtime.permitsBroadcast = false }
-                return try await runtime.call(isSwap ? "executeSwap" : "executeTransfer", payload: ["quoteId": quoteID])
+                return try await runtime.call(isSwap ? "executeSwap" : "executeTransfer", payload: ["quoteId": quoteID, "note": note])
             }
             await refresh()
             return result
