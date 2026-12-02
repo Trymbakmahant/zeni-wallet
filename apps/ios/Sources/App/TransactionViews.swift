@@ -33,11 +33,11 @@ struct WalletTransactionSheet: View {
                         TransactionActivityView(state: state)
                     } else if destination == .receive, let account = state.activeAccount {
                         ReceiveAssetsView(evmAddress: account.evmAddress, cosmosAddress: account.cosmosAddress)
-                        PrivateNotesSetupView(state: state)
+                        PrivateNotesSetupView(state: state).id(account.evmAddress)
                     } else if !state.hasWallet || destination == .wallet {
                         WalletAccessView(state: state)
                     } else if destination == .send {
-                        TransferForm(state: state)
+                        TransferForm(state: state).id(state.activeAccount?.evmAddress)
                     } else if destination == .zeniId {
                         ClaimZeniId(state: state).id(state.activeAccount?.evmAddress)
                     } else if destination == .split {
@@ -319,41 +319,74 @@ private struct ClaimZeniId: View {
     }
 }
 
-private struct HandlePicker: View {
+private struct SendRecipientPicker: View {
     let state: AppState
-    let useAddress: (String) -> Void
+    @Binding var address: String
+    @State private var useName = true
     @State private var input = ""
     @State private var busy = false
     @State private var recipient: AppState.HandleRecipient?
     @State private var error: String?
+    @FocusState private var editing: Bool
 
     var body: some View {
-        DisclosureGroup("Find a friend by Zeni ID") {
-            VStack(alignment: .leading, spacing: 8) {
-                TextField("ravi.zeni", text: $input).autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .onChange(of: input) { recipient = nil; error = nil }
-                Button(busy ? "Checking…" : "Verify Zeni ID") {
-                    busy = true; recipient = nil; error = nil
-                    Task {
-                        defer { busy = false }
-                        do { recipient = try await state.resolveHandle(input) }
-                        catch { self.error = error.localizedDescription }
-                    }
-                }
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Send to", systemImage: "person.crop.circle").font(.headline)
+            Picker("Recipient type", selection: $useName) {
+                Text("Zeni ID").tag(true)
+                Text("Wallet address").tag(false)
+            }.pickerStyle(.segmented).onChange(of: useName) {
+                address = ""; recipient = nil; error = nil; editing = false
+            }
+            if !useName {
+                TextField("0x… or qor1…", text: $address)
+                    .font(.subheadline.monospaced()).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    .padding(12).zeniSurface(.zeniSheet, radius: 12).accessibilityLabel("Recipient wallet address")
+            } else {
                 if let recipient {
-                    let key = "zeni.qorex.diana." + recipient.handle
-                    if let old = UserDefaults.standard.string(forKey: key), old != recipient.address {
-                        Text("Address changed. Previously: \(old). Check with your friend first.").foregroundStyle(.orange)
+                    let confirmed = address == recipient.address
+                    Label(confirmed ? "Selected recipient" : "Check receiving address", systemImage: confirmed ? "checkmark.circle.fill" : "person.text.rectangle")
+                        .font(.caption.bold()).foregroundStyle(confirmed ? Color.zeniGreen : Color.zeniMuted)
+                    Text(verbatim: recipient.handle).font(.title3.bold())
+                    Text(verbatim: recipient.address).font(.footnote.monospaced()).textSelection(.enabled)
+                    if !confirmed {
+                        let key = "zeni.qorex.diana." + recipient.handle
+                        if let old = UserDefaults.standard.string(forKey: key), old != recipient.address {
+                            Label("This name has changed wallets. Previously: \(old). Check with your friend.", systemImage: "exclamationmark.triangle.fill")
+                                .font(.footnote).foregroundStyle(.orange)
+                        }
+                        Button("Confirm recipient") {
+                            UserDefaults.standard.set(recipient.address, forKey: key)
+                            address = recipient.address
+                        }.buttonStyle(ZeniPrimaryButtonStyle())
                     }
-                    Text("\(recipient.handle) → \(recipient.address)").font(.caption.monospaced())
-                    Button("Confirm and use this address") {
-                        UserDefaults.standard.set(recipient.address, forKey: key)
-                        useAddress(recipient.address); input = ""; self.recipient = nil
-                    }
+                    Button("Choose another friend") { self.recipient = nil; address = ""; input = ""; editing = true }
+                        .buttonStyle(.bordered)
+                } else {
+                    HStack {
+                        Image(systemName: "magnifyingglass").foregroundStyle(Color.zeniMuted).accessibilityHidden(true)
+                        TextField("ravi.zeni", text: $input).autocorrectionDisabled().textInputAutocapitalization(.never)
+                            .focused($editing).submitLabel(.search).onSubmit { lookup() }
+                            .accessibilityLabel("Friend’s Zeni ID").onChange(of: input) { error = nil }
+                    }.padding(12).zeniSurface(.zeniSheet, radius: 12)
+                    Button(action: lookup) {
+                        HStack { if busy { ProgressView().tint(.white) }; Text(busy ? "Looking up name…" : "Find friend") }
+                    }.buttonStyle(ZeniPrimaryButtonStyle()).disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                if let error { Text(error).font(.caption) }
-            }.padding(.vertical, 8).disabled(busy)
-        }.font(.subheadline)
+                if let error { TransactionErrorView(message: error) }
+            }
+        }.padding(16).transactionCard().disabled(busy)
+    }
+
+    private func lookup() {
+        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !busy, !name.isEmpty else { return }
+        busy = true; editing = false; error = nil
+        Task {
+            defer { busy = false }
+            do { recipient = try await state.resolveHandle(name) }
+            catch { self.error = error.localizedDescription }
+        }
     }
 }
 
@@ -376,14 +409,7 @@ private struct TransferForm: View {
                 Text("QoreChain Diana Testnet").font(.caption).foregroundStyle(Color.zeniMuted)
                 TransactionAssetPicker(title: "Asset", tokens: state.tokens, symbol: $symbol)
                     .disabled(isWorking || quote != nil)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Recipient Address").font(.caption).foregroundStyle(Color.zeniMuted)
-                    HandlePicker(state: state) { recipient = $0 }
-                    TextField("0x… or qor1…", text: $recipient)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .font(.system(.subheadline, design: .monospaced))
-                        .padding(14).transactionCard()
-                }.disabled(isWorking || quote != nil)
+                SendRecipientPicker(state: state, address: $recipient).disabled(isWorking || quote != nil)
                 HStack {
                     Text("Amount").font(.caption).foregroundStyle(Color.zeniMuted)
                     Spacer(minLength: 8)
@@ -845,14 +871,31 @@ private struct PrivateNotesSetupView: View {
     @State private var working = false
     @State private var error: String?
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Private payment notes", systemImage: "lock.shield").font(.headline)
-            if review?.registered == true { Text("Ready to receive. Share your qor1 address.") }
+        let ready = review?.registered == true
+        let tint = ready ? Color.zeniGreen : Color.zeniAccent
+        return VStack(alignment: .leading, spacing: 14) {
+            Image(systemName: ready ? "envelope.open.fill" : "envelope.fill")
+                .font(.title2).foregroundStyle(tint).frame(width: 48, height: 48)
+                .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 14)).accessibilityHidden(true)
+            Text("Private payment notes").font(.title3.bold())
+            if ready {
+                Label("Ready to receive", systemImage: "checkmark.circle.fill").font(.subheadline.bold()).foregroundStyle(tint)
+                Text("Share your native address above. When a payment has a note, open it in Activity.")
+                    .font(.subheadline).foregroundStyle(Color.zeniMuted)
+            }
             else {
-                if let fee = review?.maxFee {
-                    Text("Maximum setup fee: \(fee) QOR · \(review?.registrationRequired == true ? "2 transactions" : "1 transaction")")
-                } else { Text("Check your encryption key before someone sends a private note or Split receipt.").font(.caption) }
-                Button(review?.id == nil ? "Check setup" : "Confirm & enable private notes") {
+                if let fee = review?.maxFee, review?.id != nil {
+                    Text("Register your public encryption key to receive sealed notes.").font(.subheadline).foregroundStyle(Color.zeniMuted)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Maximum setup fee").font(.caption).foregroundStyle(Color.zeniMuted)
+                        Text("\(fee) QOR").font(.title3.bold())
+                        Text(review?.registrationRequired == true ? "Covers two setup transactions." : "One setup transaction.").font(.footnote)
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(12).zeniSurface(.zeniSheet, radius: 12)
+                } else {
+                    Text("Receive notes and Split receipts encrypted for your wallet. Checking setup doesn’t spend QOR.")
+                        .font(.subheadline).foregroundStyle(Color.zeniMuted)
+                }
+                TransactionPrimaryButton(title: review?.id == nil ? (working ? "Checking setup…" : "Check setup") : (working ? "Enabling notes…" : "Confirm & enable notes"), isWorking: working) {
                     working = true; error = nil
                     Task {
                         defer { working = false }
@@ -865,7 +908,12 @@ private struct PrivateNotesSetupView: View {
                     }
                 }.disabled(working)
             }
-            if let error { Text(error).font(.caption); Link("Diana testnet faucet", destination: URL(string: "https://dashboard.qorechain.io/faucet")!) }
+            if let error {
+                TransactionErrorView(message: error)
+                if error.localizedCaseInsensitiveContains("insufficient") {
+                    Link("Get testnet QOR", destination: URL(string: "https://dashboard.qorechain.io/faucet")!).buttonStyle(.bordered)
+                }
+            }
         }.padding(16).transactionCard()
     }
 }
