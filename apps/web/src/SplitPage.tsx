@@ -54,9 +54,11 @@ export function SplitPage() {
       const check = () => { if (gen !== generation.current) throw new Error("The active account or link changed."); };
       if (action === "create") {
         setLinks([]);
-        const participants = addresses.trim().split(/[\s,]+/);
-        if (participants.length !== count) throw new Error("Enter one address for each paying participant.");
-        const draft = { participants, title, breakdown, total };
+        const organizer = evmToBech32Address(account);
+        const friends = addresses.trim().split(/[\s,]+/);
+        if (friends.includes(organizer)) throw new Error("You are already included. Enter only your friends’ addresses.");
+        if (friends.length !== count - 1) throw new Error(`Enter ${count - 1} friend address(es). Your share is already included.`);
+        const draft = { organizer, participants: [organizer, ...friends], title, breakdown, total };
         validateSplit("zeni_createSplit", [draft]);
         const result = await provider.request({ method: "zeni_createSplit", params: [draft] });
         check();
@@ -93,23 +95,24 @@ export function SplitPage() {
     finally { running.current = false; setBusy(false); }
   }
 
-  return <main className="split-page"><div className="split-sheet">
+  return <main className={`split-page${pay ? " split-request" : ""}`}><div className="split-sheet">
     <nav><a href="/">ZENI / WALLET</a><a href="/split">NEW SPLIT ↗</a></nav>
     <header><small>DIANA TESTNET · CONFIDENTIAL EXPENSES</small><h1>{pay ? "Your share." : "Zeni Split."}</h1>
       <p>{pay ? "Open the signed receipt before authorizing any payment." : "One bill. A private receipt for each participant."}</p></header>
     {!pay ? <form onSubmit={e => { e.preventDefault(); void run("create"); }}><fieldset disabled={busy}>
       <label>Expense title<input required maxLength={120} placeholder="Dinner at the harbor" value={title} onChange={e => {setLinks([]); setTitle(e.target.value);}} /></label>
       <div className="split-pair"><label>Total QOR<input required inputMode="decimal" placeholder="18.50" value={total} onChange={e => {setLinks([]); setTotal(e.target.value);}} /></label>
-      <label>Paying participants<input type="number" min="1" max="16" required value={count || ""} onChange={e => {setLinks([]); setCount(Number(e.target.value));}} /></label></div>
-      <label>Participant addresses<textarea required rows={3} value={addresses} placeholder="One qor1… address per line" onChange={e => {setLinks([]); setAddresses(e.target.value);}} /></label>
+      <label>People, including you<input type="number" min="2" max="16" required value={count || ""} onChange={e => {setLinks([]); setCount(Number(e.target.value));}} /></label></div>
+      <label>Friends’ addresses<textarea required rows={3} value={addresses} placeholder="One qor1… address per line" onChange={e => {setLinks([]); setAddresses(e.target.value);}} /></label>
       <label>Private receipt breakdown<textarea rows={3} value={breakdown} maxLength={2200} placeholder="Items, tax, tip…" onChange={e => {setLinks([]); setBreakdown(e.target.value);}} /></label>
-      <p>Split equally in micro-QOR; the first addresses receive any one-unit remainder. Include yourself only if you owe a share. Participants must enable confidential notes in Zeni → Receive.</p>
+      <p>Your share is included. Only friends receive payment links; they need private notes enabled in Receive.</p>
       <label><span><input type="checkbox" checked={shortLinks} onChange={e => { setLinks([]); setShortLinks(e.target.checked); }} /> Use short links</span></label>
       <p>{shortLinks ? "Store each encrypted receipt on Zeni’s relay. The payment link carries only its fingerprint and public payment terms." : "Keep the encrypted receipt inside each link. No relay upload."}</p>
       <button>Sign &amp; encrypt requests</button></fieldset></form> :
-      verified ? <section><small>VERIFIED OWNER · ML-DSA-87</small><h2>{verified.receipt.title}</h2><p className="split-receipt">{verified.receipt.breakdown}</p>
-        <p>{verified.receipt.total} QOR across {verified.receipt.count} shares</p><h2>{verified.link.amount} QOR</h2><p>Pay to {verified.link.recipient}</p>
-        {!settlement ? <button disabled={busy} onClick={() => void run("settle")}>Authorize &amp; Settle</button> : settlement === "pending" ? <div><p>Payment requested. An interrupted request may still have moved funds. Check wallet Activity before retrying.</p>
+      verified ? <section><small>VERIFIED RECEIPT</small><h2>{verified.receipt.title}</h2>
+        <div className="split-amount"><small>YOUR SHARE</small><strong>{verified.link.amount} QOR</strong><p>{verified.receipt.total} QOR split between {verified.receipt.count} people</p></div>
+        <p>Pay to<br/><code>{verified.link.recipient}</code></p>{verified.receipt.breakdown && <details><summary>Receipt details</summary><p className="split-receipt">{verified.receipt.breakdown}</p></details>}
+        {!settlement ? <button disabled={busy} onClick={() => void run("settle")}>Review payment in Zeni</button> : settlement === "pending" ? <div><p>Payment requested. An interrupted request may still have moved funds. Check wallet Activity before retrying.</p>
           <button disabled={busy} onClick={() => { if (window.confirm("Have you verified in Activity that no payment is pending or confirmed? Resetting this local marker could let you pay twice.")) { localStorage.removeItem(settlementKey(verified)); setSettlement(""); } }}>I checked Activity: reset local marker</button></div> : <p>Settled · <a href={`https://explore.qore.network/tx/${settlement}`}>View native transaction</a></p>}
       </section> : <section><h2>Sealed receipt</h2><p>Use the Zeni account this request was addressed to. Opening it shares the verified expense details with this page, but moves no funds.</p><button disabled={busy} onClick={() => void run("open")}>Connect &amp; open receipt</button></section>}
     {!!links.length && <section><small>SIGNED PAYMENT LINKS</small>{links.map(l => <div className="split-link" key={l.payer}><b>{l.amount} QOR</b><p>{l.payer}</p><button type="button" onClick={() => navigator.clipboard.writeText(payUrl(l)).then(() => setNotice("Copied the complete encrypted link."), () => setNotice("Clipboard blocked. Copy the payment link using its context menu."))}>Copy link</button> <a href={payUrl(l)}>Payment link</a></div>)}</section>}

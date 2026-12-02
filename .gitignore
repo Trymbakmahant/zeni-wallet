@@ -5,6 +5,7 @@ PROJECT_RULEBOOK.md
 
 # Dependencies
 node_modules/
+
 .pnpm-store/
 
 # Build & Bundles
@@ -60,6 +61,7 @@ ellevenlab.md
 !apps/web/public/downloads/zeni-wallet-extension-0.1.4.zip
 !apps/web/public/downloads/zeni-wallet-extension-0.1.7.zip
 !apps/web/public/downloads/zeni-wallet-extension-0.1.8.zip
+!apps/web/public/downloads/zeni-wallet-extension-0.1.9.zip
 output/research/native-fee-grant-feasibility.md
 output/branding/zeni-project-cover.html
 
