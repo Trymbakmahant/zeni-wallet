@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Check, Copy, LoaderCircle, LockKeyhole, X } from "lucide-react";
 import QRCode from "qrcode";
-import { handleClaimGuide } from "@zeni/core";
 import { TransactionExplorerLink } from "../components/TransactionExplorerLink";
 import { useWallet } from "../context/WalletContext";
 
@@ -114,11 +113,6 @@ export const ReceiveModal: React.FC = () => {
       <button type="button" aria-label="Close Receive" onClick={() => openModal(null)} className="rounded-full bg-[#242426] p-2"><X size={16} /></button>
     </header>
     {cosmosAddress && <div className="space-y-3"><PrivateNotes key={cosmosAddress} address={cosmosAddress} /><AddressCard key={`qor:${cosmosAddress}`} address={cosmosAddress} evm={false} /></div>}
-    <details className="mt-3 rounded-xl border border-zinc-700 p-3 text-xs">
-      <summary>Claim a QoreX @handle</summary>
-      <p className="my-2">QoreX accepts claims for eligible native accounts in its signed-in mobile app. This Zeni address is Ethereum-derived and cannot claim a handle. A handle claimed for another account pays that account, not this one.</p>
-      <a href={handleClaimGuide} target="_blank" rel="noreferrer" className="underline">Open official QoreX claim instructions</a>
-    </details>
     {activeAddress && <details className="mt-3 text-xs text-zinc-400">
       <summary className="cursor-pointer py-2">Receiving on the EVM lane? Use your 0x address</summary>
       <AddressCard key={activeAddress} address={activeAddress} evm />

@@ -1,10 +1,12 @@
 import { AccountActivityClient, mergeAccountActivity, type ActivityCursor } from '../../../packages/core/src/rpc/activity';
-import { resolveQorexHandle } from '../../../packages/core/src/rpc/handles';
 import { resolveTransactionExplorerUrl } from '../../../packages/core/src/rpc/explorer';
+import { ownsZeniId, resolveZeniId, prepareAuthorizedZeniClaim, reviewZeniClaim, verifySplitParticipant } from '../../../packages/core/src/rpc/zeni-id';
+import { EvmTransactionClient } from '../../../packages/core/src/rpc/evm-transaction';
 import { validateDappRequest } from '../../../packages/core/src/account/dapp';
 import { createSplit, openSplit, parseSplitUrl, splitShares, splitUrl, validateSplit } from '../../../packages/core/src/account/split';
 import { lookupKem, openNote, sealNote } from '../../../packages/core/src/crypto/notes';
 import { deliverPacket, retrievePacket } from '../../../packages/core/src/rpc/note-relay';
+import { deliverSplitRequests, readSplitHistory, historyLink } from '../../../packages/core/src/rpc/split-history';
 import { ethers } from 'ethers';
 import { clearPqcStatusCache, fetchPqcStatus, isRegisteredPqcKey } from '@qorechain/sdk';
 import { bech32ToEvmAddress, deriveAccountKeys, derivePqcKeypair, generateNewMnemonic, isValidMnemonic, normalizeMnemonic } from '../../../packages/core/src/crypto/derivation';
@@ -155,8 +157,10 @@ function remember(kind: string, quote: any, noteDigest?: string) {
 }
 async function invoke(method: string, payload: any) {
   try {
-    if (method === 'resolveHandle') return resolveQorexHandle(payload.handle);
     if (method === 'explorerUrl') return resolveTransactionExplorerUrl(payload.hash);
+    if (method === 'resolveHandle') return resolveZeniId(payload.handle, provider);
+    if (method === 'ownsZeniId') return ownsZeniId(payload.address, provider);
+    if (method === 'verifySplitParticipant') return verifySplitParticipant(payload.handle, provider);
     if (method === 'generateMnemonic') return generateNewMnemonic(128);
     if (method === 'validateMnemonic') return typeof payload.mnemonic === 'string' && isValidMnemonic(normalizeMnemonic(payload.mnemonic));
     if (method === 'restoreActivity') { history = payload; return true; }
@@ -207,7 +211,7 @@ async function invoke(method: string, payload: any) {
       if (!samePublicAccount(publicAccount, active)) throw new Error('Account changed. Refresh balances.');
       return { bank, evmQor: ethers.formatEther(evm) };
     }
-    const signing = ['executeSwap', 'executeTransfer', 'signDappMessage', 'reviewKem', 'registerKem', 'createSplit', 'openSplit', 'openPaymentNote'].includes(method);
+    const signing = ['executeSwap', 'executeTransfer', 'mintId', 'signDappMessage', 'reviewKem', 'registerKem', 'createSplit', 'openSplit', 'splitHistory', 'openPaymentNote'].includes(method);
     const active = signing ? unlocked() : watching(), version = epoch;
     const check = () => {
       if (version !== epoch || (signing ? account !== active : publicAccount !== active)) {
@@ -217,15 +221,25 @@ async function invoke(method: string, payload: any) {
     // Shared quote APIs accept DerivedAccountKeys, but their public-status adapters above read only metadata.
     const quoteAccount = active as ReturnType<typeof deriveAccountKeys>;
     if (busy) throw new Error('A transaction is already in progress.');
+    if (method === 'reviewId') {
+      const review = await reviewZeniClaim(payload.name, active, provider);
+      check(); return remember('id', review);
+    }
+    if (method === 'splitHistory') return (await readSplitHistory(unlocked(),check)).map(row=>({...row,url:historyLink(row)}));
     if (method === 'splitShares' || method === 'createSplit') {
       const intent = validateSplit('zeni_createSplit', [payload.draft]);
       if (intent.kind !== 'createSplit') throw new Error('Invalid split.');
       if (method === 'splitShares') return splitShares(intent.draft);
       const result = [];
-      for (const link of await createSplit(unlocked(), intent.draft, check)) {
+      const links = await createSplit(unlocked(), intent.draft, check);
+      let digests: string[] | undefined;
+      if (payload.inbox === true) {
+        try { digests = await deliverSplitRequests(unlocked(),links,check); } catch { check(); }
+      }
+      for (const link of links) {
         check();
-        const packet = payload.short === true ? `relay1:${await deliverPacket(link.packet)}` : link.packet;
-        result.push({ payer: link.payer, amount: link.amount, url: splitUrl({ ...link, packet }) });
+        const packet: string = digests ? `relay1:${digests[result.length]}` : payload.short === true && !payload.inbox ? `relay1:${await deliverPacket(link.packet)}` : link.packet;
+        result.push({ payer: link.payer, amount: link.amount, delivered: !!digests, url: splitUrl({ ...link, packet }) });
       }
       check(); return result;
     }
@@ -300,7 +314,7 @@ async function invoke(method: string, payload: any) {
       }
       check(); return remember('transfer', quote, digest);
     }
-    const kind = method === 'executeSwap' ? 'swap' : method === 'executeTransfer' ? 'transfer' : null;
+    const kind = method === 'mintId' ? 'id' : method === 'executeSwap' ? 'swap' : method === 'executeTransfer' ? 'transfer' : null;
     if (!kind) throw new Error('Unsupported wallet operation.');
     const stored = quotes.get(payload.quoteId);
     if (!stored || stored.kind !== kind || stored.quote.expiresAt <= Date.now()) throw new Error('This review expired. Get a fresh quote.');
@@ -311,6 +325,12 @@ async function invoke(method: string, payload: any) {
       await noPending(active); check();
       // Re-check expiry throughout multi-step registration/authorization, not only at entry.
       const reviewed = () => { check(); if (Date.now() >= quote.expiresAt) throw new Error('The review expired. Completed setup fees may have been charged. Review again.'); };
+      if (kind === 'id') {
+        const signedClaim = await prepareAuthorizedZeniClaim(quote, unlocked(), provider, reviewed);
+        return await new EvmTransactionClient(provider).send(unlocked(), signedClaim, reviewed,
+          u => record({ account: active.cosmosAddress, stage: 'setup', nativeChain: true, hash: u.hash, status: u.status, gasCost: `${ethers.formatUnits(u.feeUqor, 6)} QOR`, error: u.error }),
+          u => record({ account: active.cosmosAddress, stage: 'zeniId', nativeChain: false, hash: u.hash, status: u.status, error: u.error }));
+      }
       if (kind === 'swap') {
         let stage = 'swap';
         try {

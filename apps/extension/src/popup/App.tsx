@@ -33,6 +33,11 @@ const MainLayout: React.FC = () => {
     return <main className="flex h-full flex-col justify-center gap-5 bg-black px-6 text-white">
       <span className="text-xs font-mono uppercase tracking-wider text-[#E06341]">Zeni Wallet updated</span>
       <h1 className="text-3xl font-semibold">What's new in {pendingRelease}</h1>
+      {pendingRelease === "0.1.9" && <ul className="list-disc space-y-3 pl-5 text-sm text-zinc-300">
+        <li>Claim a .zeni name on Home and use it to find friends in Send or Split.</li>
+        <li>Split includes your share automatically. Only your friends get payment links.</li>
+        <li>Settings lets you reveal the selected account's EVM private key after confirming your password.</li>
+      </ul>}
       {pendingRelease === "0.1.8" && <ul className="list-disc space-y-3 pl-5 text-sm text-zinc-300">
         <li>Choose Split bill on Home to review each share and create encrypted payment links without leaving the wallet.</li>
         <li>Paste a link in Open a request to verify your receipt and review the fee before paying in native QOR.</li>

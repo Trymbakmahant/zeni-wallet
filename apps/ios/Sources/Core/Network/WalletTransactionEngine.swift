@@ -60,7 +60,12 @@ struct WalletHistoryPage: Decodable {
 struct SplitShare: Decodable, Identifiable {
     let payer, amount: String
     let url: String?
+    var delivered: Bool? = nil
     var id: String { payer }
+}
+struct SplitHistoryEntry: Decodable, Identifiable {
+    let digest, sender, payer, amount, splitId, url: String
+    var id: String { digest }
 }
 struct SplitReceipt: Decodable {
     let title, breakdown, total, payer, recipient, amount, splitId: String
@@ -98,6 +103,7 @@ struct WalletActivityItem: Codable, Identifiable, Equatable {
         case "self": return "Transfer to yourself"
         case "transfer": return status == "CONFIRMED" ? "Sent" : "Send"
         case "registration": return "PQC setup"
+        case "zeniId": return "Zeni ID claim"
         case "swap": return status == "CONFIRMED" ? "Swapped" : "Swap"
         default: return "On-chain transaction"
         }
@@ -127,6 +133,7 @@ final class WalletTransactionEngine: NSObject, WKScriptMessageHandlerWithReply, 
     private let session: URLSession
     private let redirectDelegate = WalletNoRedirectDelegate()
     var permitsBroadcast = false
+    var permitsIdMint = false
     var onTermination: (() -> Void)?
     var persistActivity: (([WalletActivityItem]) throws -> Void)?
 
@@ -192,6 +199,7 @@ final class WalletTransactionEngine: NSObject, WKScriptMessageHandlerWithReply, 
 
     func lock(keepingReview: Bool = false) {
         permitsBroadcast = false
+        permitsIdMint = false
         guard let webView else { return }
         let method = keepingReview ? "releaseReviewKeys" : "lock"
         webView.evaluateJavaScript("window.ZeniEngine?.invoke('\(method)', {})", completionHandler: nil)
@@ -237,7 +245,7 @@ final class WalletTransactionEngine: NSObject, WKScriptMessageHandlerWithReply, 
         if isRelay {
             guard url.query == nil, url.fragment == nil,
                   (url.path.range(of: #"^/v1/notes/0x[0-9a-f]{64}$"#, options: .regularExpression) != nil ||
-                   (method == "GET" && body == nil && url.path.range(of: #"^/v1/handles/resolve/[a-z0-9_]{3,20}$"#, options: .regularExpression) != nil)),
+                   (method == "POST" && ["/v1/split/challenge", "/v1/split/history", "/v1/split/send"].contains(url.path))),
                   (body?.count ?? 0) <= 32768 else { throw WalletEngineError.message("Invalid note relay request.") }
         } else if method == "POST" {
             if url.host == "api-testnet.qore.host" {
@@ -256,7 +264,8 @@ final class WalletTransactionEngine: NSObject, WKScriptMessageHandlerWithReply, 
                 let readMethods = ["eth_chainId", "eth_gasPrice", "eth_getCode", "eth_getBalance",
                                    "eth_getTransactionCount", "eth_getTransactionReceipt", "eth_getTransactionByHash",
                                    "eth_blockNumber", "eth_getBlockByNumber", "eth_estimateGas", "eth_call"]
-                guard readMethods.contains(rpcMethod) else {
+                let rawMint = rpcMethod == "eth_sendRawTransaction" && permitsBroadcast && permitsIdMint
+                guard readMethods.contains(rpcMethod) || rawMint || rpcMethod == "eth_maxPriorityFeePerGas" else {
                     throw WalletEngineError.message("Wallet request is not authorized.")
                 }
             }

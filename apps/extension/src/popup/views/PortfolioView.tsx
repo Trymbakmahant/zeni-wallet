@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ArrowUpRight,
   ArrowDownLeft,
@@ -13,13 +13,32 @@ import { useWallet } from "../context/WalletContext";
 import { CryptoIcon } from "../components/CryptoIcon";
 import { SendModal } from "./SendModal";
 import { ReceiveModal } from "./ReceiveModal";
+import { ClaimZeniIdModal } from "./ClaimZeniIdModal";
 import { SwapModal } from "./SwapModal";
 import { ApprovalModal } from "./ApprovalModal";
 
 export const PortfolioView: React.FC = () => {
-  const { tokens, activeModal, openModal, pendingApprovals, refreshState } = useWallet();
+  const { tokens, activeAddress, activeModal, openModal, pendingApprovals, refreshState } = useWallet();
   const [activeSubTab, setActiveSubTab] = useState<"tokens" | "defi" | "nfts">("tokens");
   const [refreshing, setRefreshing] = useState(false);
+  const [eligibleAccount, setEligibleAccount] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true, timer: ReturnType<typeof setTimeout>;
+    setEligibleAccount(null);
+    if (!activeAddress || activeModal || refreshing) return;
+    const check = async () => {
+      let eligible = false;
+      try {
+        const response = await chrome.runtime.sendMessage({ type: "OWNS_ZENI_ID", account: activeAddress });
+        eligible = response?.success && response.data === false;
+      } catch { /* Unknown ownership must not display the claim prompt. */ }
+      if (!live) return;
+      setEligibleAccount(eligible ? activeAddress : null);
+      timer = setTimeout(check, 30000);
+    };
+    void check();
+    return () => { live = false; clearTimeout(timer); };
+  }, [activeAddress, activeModal, refreshing]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -89,6 +108,10 @@ export const PortfolioView: React.FC = () => {
           <span className="text-xs font-semibold text-white">Split bill</span>
         </button>
       </div>
+
+      {activeAddress && eligibleAccount === activeAddress && <button type="button" onClick={() => openModal("zeniId")} className="flex items-center justify-between rounded-2xl bg-[#261A16] px-4 py-3 text-sm font-semibold text-[#FFB29A]">
+        Claim your Zeni ID <ArrowUpRight size={16} />
+      </button>}
 
       {/* 3. Faucet Card (MetaMask Money/Yield style) */}
       <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#111114] border border-[#222226] my-1">
@@ -229,6 +252,7 @@ export const PortfolioView: React.FC = () => {
       {/* Modals */}
       {activeModal === "send" && <SendModal />}
       {activeModal === "receive" && <ReceiveModal />}
+      {activeModal === "zeniId" && !pendingApprovals.length && <ClaimZeniIdModal />}
       {activeModal === "swap" && <SwapModal />}
       {pendingApprovals.length > 0 && <ApprovalModal />}
     </div>

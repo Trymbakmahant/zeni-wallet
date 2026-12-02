@@ -57,7 +57,7 @@ function fixture() {
     QORECHAIN_CONFIG: { rpcUrls: ['https://example.invalid'], chainId: 9800 },
     QoreChainClient: class { provider = {}; },
     deriveAccountKeys: (_mnemonic, _passphrase, index = 0) => index === 0 ? ({ ...keys }) : ({ ...keys,
-      classicalAddress: ethers.getAddress('0x' + String(index + 1).padStart(40, '0')), cosmosAddress: `qor-account-${index}`, pqcPublicKeyHash: `hash-${index}`,
+      classicalPrivateKey: ethers.toBeHex(index + 1, 32), classicalAddress: ethers.computeAddress(ethers.toBeHex(index + 1, 32)), cosmosAddress: `qor-account-${index}`, pqcPublicKeyHash: `hash-${index}`,
     }), isValidMnemonic: (value) => value === 'valid mnemonic',
     encryptVault: async (payload, password) => ({ payload, password }),
     decryptVault: async (envelope, password) => {
@@ -68,6 +68,10 @@ function fixture() {
     repairPqcPublicKeyHash: (value) => value,
     AmmSwapClient: class { async balances() { return { QOR: "0", fUSD: "0", fETH: "0", fBTC: "0" }; } },
     newVaultPasswordError, validateDappRequest, validateSplit, parseSplitUrl, splitUrl, mergeAccountActivity, EVM_READ_METHODS, validateEvmRead, MAX_DAPP_REQUEST_BYTES,
+    reviewZeniClaim: async (name, account) => ({ name, owner: account.classicalAddress, expiresAt: now + 120000, id: 'id-review', maxFee: '0.2' }),
+    prepareAuthorizedZeniClaim: async (review, account, provider, check) => {
+      check(); return { intent: { kind: 'evm', from: account.classicalAddress, to: testWallet.address, value: '0x0', data: ethers.hexlify(ethers.toUtf8Bytes(review.name)) } };
+    },
     async openSplit() { if (decryptGate) await decryptGate; return { title: 'PRIVATE RECEIPT' }; },
     async openNote(_active, packet, sender, purpose, units) {
       assert.deepEqual([packet, sender, purpose, units], ['encrypted fixture', 'sender', 'transfer', '200']);
@@ -139,6 +143,20 @@ function fixture() {
   };
 }
 
+test('minting consumes the reviewed name once and ignores caller-supplied transaction fields', async () => {
+  const f = fixture();
+  await f.create();
+  const review = await f.message('REVIEW_ZENI_ID', { name: 'ravi.zeni' });
+  assert.equal(review.data.name, 'ravi.zeni');
+  assert.equal(f.transfers.length, 0);
+  const minted = await f.message('MINT_ZENI_ID', { id: review.data.id, name: 'other.zeni', value: '0x100' });
+  assert.equal(minted.success, true);
+  assert.equal(f.transfers[0].quote.intent.value, '0x0');
+  assert.equal(ethers.toUtf8String(f.transfers[0].quote.intent.data), 'ravi.zeni');
+  assert.equal((await f.message('MINT_ZENI_ID', { id: review.data.id })).success, false);
+  assert.equal(f.transfers.length, 1);
+});
+
 test('legacy and updated vaults get release notes without modifying wallet data; fresh installs do not', async () => {
   const f = fixture();
   const status = async () => (await f.message('GET_SESSION_STATUS')).data;
@@ -157,6 +175,25 @@ test('legacy and updated vaults get release notes without modifying wallet data;
     assert.deepEqual(f.stored, before);
   }
   assert.equal((await f.message('UNLOCK_VAULT', {password: 'strong password'})).success, true);
+});
+
+test('private key export verifies password, popup origin, selected account and session after decryption', async () => {
+  const f = fixture(); await f.create();
+  const active = (await f.message('ADD_ACCOUNT', { password:'strong password' })).data;
+  const address = active[1].address;
+  const request = (overrides = {}, sender) => f.message('EXPORT_ACCOUNT_PRIVATE_KEY', { address, password:'strong password', ...overrides }, sender);
+  assert.equal((await request()).data, ethers.toBeHex(2, 32));
+  assert.equal((await request({ address: testWallet.address })).success, false);
+  assert.equal((await request({ password:'incorrect' })).success, false);
+  assert.equal((await request({}, {id:'wallet-id', url:'https://example.org'})).success, false);
+  let release;
+  f.deferDecrypt(new Promise(resolve => {release = resolve;}));
+  const pending = request();
+  await new Promise(resolve => setImmediate(resolve));
+  await f.message('SWITCH_ACCOUNT', {index:0}); release();
+  assert.equal((await pending).success, false);
+  await f.message('LOCK_VAULT');
+  assert.equal((await request({address:testWallet.address})).success, false);
 });
 
 test('content scripts cannot invoke privileged wallet messages', async () => {

@@ -5,7 +5,6 @@ import { resolve } from "path";
 export default defineConfig({
   define: {
     __ZENI_NOTE_INBOX__: JSON.stringify(process.env.VITE_ZENI_NOTE_INBOX || ""),
-    __ZENI_QOREX_REGISTRY_KEY__: JSON.stringify(process.env.QOREX_HANDLE_REGISTRY_PUBLIC_KEY || ""),
   },
   plugins: [react()],
   build: {

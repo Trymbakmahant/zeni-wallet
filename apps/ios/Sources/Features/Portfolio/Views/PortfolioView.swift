@@ -32,7 +32,7 @@ public struct PortfolioView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     switch tab {
                     case .home:
-                        WalletHome(state: state) { destination = $0 }
+                        WalletHome(state: state, checkOwnership: destination == nil) { destination = $0 }
                     case .activity:
                         Text("Activity").font(.title3.bold())
                         TransactionActivityView(state: state)
@@ -150,7 +150,11 @@ private struct WalletHeader: View {
 
 private struct WalletHome: View {
     let state: AppState
+    let checkOwnership: Bool
     let open: (TransactionDestination) -> Void
+    @State private var eligibleAddress: String?
+    @Environment(\.scenePhase) private var scenePhase
+    private var lookupAddress: String? { checkOwnership && scenePhase == .active ? state.activeAccount?.evmAddress : nil }
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
@@ -164,11 +168,25 @@ private struct WalletHome: View {
                 WalletActionTile(title: "Swap", icon: "arrow.up.arrow.down") { open(.swap) }
                 WalletActionTile(title: "Split bill", icon: "receipt") { open(.split) }
             }
+            if let address = lookupAddress, eligibleAddress == address {
+                Button { open(.zeniId) } label: {
+                    Label("Claim your Zeni ID", systemImage: "person.text.rectangle").frame(maxWidth: .infinity)
+                }.buttonStyle(ZeniPrimaryButtonStyle())
+            }
             FaucetCard()
             if let error = state.walletError {
                 Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
             WalletAssets(state: state, open: open)
+        }.task(id: lookupAddress) {
+            eligibleAddress = nil
+            guard let address = lookupAddress else { return }
+            while !Task.isCancelled {
+                let owned = try? await state.ownsZeniId(address)
+                guard !Task.isCancelled, state.activeAccount?.evmAddress == address else { return }
+                eligibleAddress = owned == false ? address : nil
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            }
         }
     }
 }
@@ -188,17 +206,9 @@ struct WalletBalanceHero: View {
                 .accessibilityLabel(hasLoadedBalances ? "Estimated total balance " + balance : "Estimated total balance not loaded")
             Text("All tokens · Testnet reference prices")
                 .font(.caption2).foregroundStyle(Color.zeniMuted)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    Text(isRefreshing ? "Refreshing balances…" : "Diana Testnet").foregroundStyle(Color.zeniGreen)
-                    Text("·").foregroundStyle(Color.zeniMuted)
-                    Label("ML-DSA-87", systemImage: "sparkles").foregroundStyle(Color.zeniMuted)
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(isRefreshing ? "Refreshing balances…" : "Diana Testnet").foregroundStyle(Color.zeniGreen)
-                    Label("ML-DSA-87", systemImage: "sparkles").foregroundStyle(Color.zeniMuted)
-                }
-            }.font(.system(.caption, design: .monospaced))
+            if isRefreshing {
+                Text("Refreshing balances…").font(.caption).foregroundStyle(Color.zeniMuted)
+            }
         }.padding(.vertical, 4)
     }
 }

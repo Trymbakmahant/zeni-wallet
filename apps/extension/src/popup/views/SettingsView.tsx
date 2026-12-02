@@ -2,9 +2,10 @@ import React, { useEffect, useState } from "react";
 import { ShieldCheck, KeyRound, Lock, ExternalLink, Copy, Check, Trash2, AlertTriangle, X, Layers } from "lucide-react";
 import { useWallet } from "../context/WalletContext";
 import { QORECHAIN_CONFIG, evmToBech32Address, readPqcKeyStatus, type PqcKeyStatus } from "@zeni/core";
+import { AccountKeyExport } from "../components/AccountKeyExport";
 
 export const SettingsView: React.FC = () => {
-  const { lock, pqcPublicKeyHash, activeAddress, exportMnemonic, resetWallet } = useWallet();
+  const { lock, pqcPublicKeyHash, activeAddress, activeAccountIndex, exportMnemonic, resetWallet } = useWallet();
   const [showExportModal, setShowExportModal] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
   const [isResetting, setIsResetting] = useState(false);
@@ -163,6 +164,7 @@ export const SettingsView: React.FC = () => {
       </div>
 
       {/* Action Buttons: Lock & Reset */}
+      {activeAddress && <AccountKeyExport key={activeAddress} address={activeAddress} number={activeAccountIndex + 1} />}
       <div className="pt-2 space-y-2">
         <button
           onClick={lock}

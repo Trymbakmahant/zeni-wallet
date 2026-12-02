@@ -47,8 +47,8 @@ interface WalletContextType {
   activityUpdatedAt: number | null;
   refreshActivity: (options?: { force?: boolean; older?: boolean }) => Promise<void>;
   pendingApprovals: PendingApproval[];
-  activeModal: "send" | "receive" | "swap" | "split" | null;
-  openModal: (modal: "send" | "receive" | "swap" | "split" | null) => void;
+  activeModal: "send" | "receive" | "swap" | "split" | "zeniId" | null;
+  openModal: (modal: "send" | "receive" | "swap" | "split" | "zeniId" | null) => void;
   createWallet: (password: string, customMnemonic?: string) => Promise<{ mnemonic: string }>;
   unlock: (password: string) => Promise<void>;
   lock: () => Promise<void>;

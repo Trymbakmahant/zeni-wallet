@@ -13,7 +13,6 @@ const result = await build({
   ],
   minify: true, legalComments: 'inline', define: {
     'process.env.NODE_ENV': '"production"',
-    __ZENI_QOREX_REGISTRY_KEY__: JSON.stringify(process.env.QOREX_HANDLE_REGISTRY_PUBLIC_KEY || ''),
   }
 });
 const script = result.outputFiles[0].text.replaceAll('</script', '<\\/script');

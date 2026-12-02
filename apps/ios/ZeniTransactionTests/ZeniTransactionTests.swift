@@ -68,6 +68,16 @@ struct ZeniTransactionTests {
         return (engine, chain)
     }
 
+    @Test func mintRejectsUnreviewedIDWithoutBroadcasting() async throws {
+        let (engine, chain) = try await fixture()
+        defer { engine.lock() }
+        do {
+            let _: String = try await engine.call("mintId", payload: ["quoteId": "missing"])
+            Issue.record("Zeni ID mint must require a live claim review")
+        } catch { #expect(error.localizedDescription.contains("review expired")) }
+        #expect(chain.broadcastCount == 0)
+    }
+
     @Test func liveQuoteUsesBankUnitsAndReservesSetupFees() async throws {
         let (engine, chain) = try await fixture()
         defer { engine.lock() }

@@ -426,18 +426,41 @@ public final class AppState {
     }
 
     struct HandleRecipient: Decodable { let handle: String; let address: String }
+    struct IdReview: Decodable { let id, name, owner, maxFee: String }
 
-    func resolveHandle(_ handle: String) async throws -> HandleRecipient {
+    func ownsZeniId(_ address: String) async throws -> Bool {
+        let runtime = try await transactionEngine()
+        return try await runtime.call("ownsZeniId", payload: ["address": address])
+    }
+
+    func reviewId(_ name: String) async throws -> IdReview {
+        let runtime = try await publicEngine()
+        return try await runtime.call("reviewId", payload: ["name": name])
+    }
+
+    func mintId(_ id: String) async throws -> String {
+        try await withSigningAuthorization(prompt: "Mint the reviewed Zeni ID and authorize its fees") { runtime in
+            runtime.permitsBroadcast = true
+            runtime.permitsIdMint = true
+            defer { runtime.permitsBroadcast = false; runtime.permitsIdMint = false }
+            return try await runtime.call("mintId", payload: ["quoteId": id])
+        }
+    }
+
+    func resolveHandle(_ handle: String, forSplit: Bool = false) async throws -> HandleRecipient {
         let version = sessionVersion
         let runtime = try await publicEngine()
-        let result: HandleRecipient = try await runtime.call("resolveHandle", payload: ["handle": handle])
+        let result: HandleRecipient = try await runtime.call(forSplit ? "verifySplitParticipant" : "resolveHandle", payload: ["handle": handle])
         guard version == sessionVersion else { throw CancellationError() }
         return result
     }
 
-    func createSplit(_ draft: [String: Any], short: Bool) async throws -> [SplitShare] {
+    func splitHistory() async throws -> [SplitHistoryEntry] {
+        try await withSigningAuthorization(prompt: "Unlock your Split history") { try await $0.call("splitHistory") }
+    }
+    func createSplit(_ draft: [String: Any], short: Bool, inbox: Bool = false) async throws -> [SplitShare] {
         try await withSigningAuthorization(prompt: "Sign these encrypted requests (no funds will move)") {
-            try await $0.call("createSplit", payload: ["draft": draft, "short": short])
+            try await $0.call("createSplit", payload: ["draft": draft, "short": short, "inbox": inbox])
         }
     }
 

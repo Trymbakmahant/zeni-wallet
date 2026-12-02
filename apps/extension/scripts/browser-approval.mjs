@@ -77,7 +77,7 @@ try {
     window.setTimeout = (callback, milliseconds, ...args) => realTimeout(callback, milliseconds === 30000 ? 100 : milliseconds, ...args);
     window.pending = [{ internalId: 'transfer-1', origin: 'https://demo.example', title: 'Zeni Connect Demo', account: '0x2222222222222222222222222222222222222222', payload: { method: 'zeni_sendQor' }, intent: { kind: 'transfer', to: '0x3333333333333333333333333333333333333333', amount: '1.0' } }];
     const status = { isInitialized: true, isUnlocked: true, activeAddress: '0x2222222222222222222222222222222222222222', onChainBalance: '10', pqcPublicKeyHash: ${JSON.stringify(keccak256(testKey))} };
-    status.accounts = [{ index: 0, name: 'Account 1', address: status.activeAddress, cosmosAddress: 'qor1mock' }];
+    status.accounts = [{ index: 0, name: 'Account 1', address: status.activeAddress, cosmosAddress: 'qor1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3z6t9806' }];
     status.activeAccountIndex = 0;
     status.cosmosAddress = status.accounts[0].cosmosAddress;
     window.kemRegistrations = 0;
@@ -86,15 +86,23 @@ try {
     window.chrome.storage = { session: area, local: area };
     window.walletStatus = status;
     window.chrome.runtime = { sendMessage(message, callback) {
+      if (message.type === 'OWNS_ZENI_ID') {
+        window.checkedOwner = message.account;
+        return Promise.resolve({success:true,data:window.hasId === true});
+      }
       if (message.type === 'OPEN_WALLET_SPLIT') return Promise.resolve({success:true,data:{amount:'1.000001',recipient:'qor1mock',splitId:'test',receipt:{title:'Test lunch',breakdown:'Lunch receipt',total:'1.000001',count:1}}});
       if (message.type === 'PREPARE_QOR_TRANSFER') return Promise.resolve({success:true,data:{id:'split-quote',expiresAt:Date.now()+120000,maxNetworkFee:'0.012'}});
       if (message.type === 'EXECUTE_TRANSFER' && message.quoteId === 'split-quote') {
         window.splitPayments = (window.splitPayments || 0) + 1; return callback({success:true,data:{txHash:'AC'.repeat(32)}});
       }
+      if (message.type === 'GET_SPLIT_HISTORY') return Promise.resolve({success:true,data:[]});
       if (message.type === 'CREATE_WALLET_SPLIT') {
         window.signedBill = message.draft;
-        return Promise.resolve({success:true,data:[{payer:message.draft.participants[0],amount:message.draft.total,url:'https://zeni-wallet.vercel.app/pay#test'}]});
+        return Promise.resolve({success:true,data:[{payer:message.draft.participants[1],amount:'0.5',url:'https://zeni-wallet.vercel.app/pay#test'}]});
       }
+      if (message.type === 'VERIFY_SPLIT_PARTICIPANT') return Promise.resolve(message.input === 'ravi.zeni'
+        ? {success:true,data:{handle:'ravi.zeni',address:'qor1ff44amgm07w2nrfuk6u25kfu8tlprdm2yj52dp'}}
+        : {success:false,error:'No private receipt key'});
       if (message.type === 'REVIEW_KEM') return Promise.resolve({ success: true, data: window.kemRegistrations
         ? { registered: true } : { id: 'kem-review', maxFee: '0.18', bootstrap: true, expires: Date.now() + 120000 } });
       if (message.type === 'REGISTER_KEM' && message.id === 'kem-review') {
@@ -205,22 +213,37 @@ try {
   await clickText('Refresh registration');
   await until(`document.body.textContent.includes('Checking Diana testnet')`);
   assert.ok(await evaluate(`!document.body.textContent.includes('Registered key differs') && !document.body.textContent.includes('Matches this wallet')`));
+  await evaluate(`window.hasId = true; window.checkedOwner = null`);
   await clickText('Home'); // Aborts the pending request on unmount.
+  await until(`window.checkedOwner === window.walletStatus.activeAddress`);
+  assert.equal(await evaluate(`document.body.textContent.includes('Claim your Zeni ID')`), false);
+  await clickText('Settings');
+  await evaluate(`window.hasId = false`);
+  await clickText('Home');
+  await until(`document.body.textContent.includes('Claim your Zeni ID')`);
   await clickText('Split bill');
   await evaluate(`(() => {
-    const fields = document.querySelectorAll('dialog label input:not([type=checkbox]), dialog label textarea');
-    const values = ['Test lunch','1.000001','qor1ff44amgm07w2nrfuk6u25kfu8tlprdm2yj52dp','Lunch receipt'];
+    const fields = document.querySelectorAll('dialog input:not([type=checkbox]), dialog textarea');
+    const values = ['1.000001','Test lunch','ravi.zeni','Lunch receipt'];
     fields.forEach((el,i) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,values[i]); el.dispatchEvent(new Event('input',{bubbles:true})); });
   })()`);
+  await clickText('Add');
+  await clickText('Confirm address');
+  await until(`document.querySelector('dialog').textContent.includes('qor1ff44…yj52dp')`);
   await clickText('Review shares');
+  await until(`document.querySelector('dialog').textContent.includes('0.500001 QOR · You') && document.querySelector('dialog').textContent.includes('0.5 QOR')`);
   await until(`document.querySelector('dialog').textContent.includes('1.000001 QOR')`);
   assert.equal(await evaluate('!!window.signedBill'), false);
-  await clickText('Sign & create links');
+  await clickText('Send requests');
   await until(`document.querySelector('dialog').textContent.includes('Copy link')`);
+  assert.ok(await evaluate(`document.querySelector('dialog').textContent.includes('Inbox delivery wasn’t confirmed')`));
+  assert.deepEqual(await evaluate('window.signedBill.participants'), ['qor1yg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3z6t9806','qor1ff44amgm07w2nrfuk6u25kfu8tlprdm2yj52dp']);
   await evaluate(`document.querySelector('[aria-label="Close Split"]').click()`);
   await clickText('Apps');
   await evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.includes('Zeni Split')).click()`);
   await clickText('Open a request');
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('dialog button')).find(b=>b.textContent==='Verify & open receipt').disabled`), true);
+  await evaluate(`(() => { const el = document.querySelector('dialog textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,'https://zeni-wallet.vercel.app/pay#test'); el.dispatchEvent(new Event('input',{bubbles:true})); })()`);
   await clickText('Verify & open receipt');
   await clickText('Review payment fee');
   await until(`document.querySelector('dialog').textContent.includes('0.012 QOR')`);

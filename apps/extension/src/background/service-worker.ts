@@ -8,6 +8,7 @@ import {
   DappIntent,
   QoreChainClient,
   EvmTransactionClient,
+  ownsZeniId, prepareAuthorizedZeniClaim, reviewZeniClaim, verifySplitParticipant, type IdReview,
   type EvmQuote,
   EVM_READ_METHODS,
   validateEvmRead,
@@ -35,7 +36,7 @@ import {
   decryptVault,
   openNote,
   retrievePacket,
-  type SplitIntent, validateSplit, createSplit, openSplit, parseSplitUrl, splitUrl, deliverPacket,
+  type SplitIntent, validateSplit, createSplit, openSplit, parseSplitUrl, splitUrl, deliverPacket, deliverSplitRequests, readSplitHistory,
 } from "@zeni/core";
 import { ethers, formatEther, parseEther } from "ethers";
 
@@ -78,6 +79,7 @@ class BackgroundController {
   private dAppPorts = new Map<string, chrome.runtime.Port>();
   private transferQuotes = new Map<string, QorTransferQuote>();
   private transferInProgress = false;
+  private idReview?: IdReview & { generation: number };
   private kemReview?: { account: DerivedAccountKeys; id: string; expires: number; budget: NonNullable<Awaited<ReturnType<QorTransferClient["kemBudget"]>>> };
   private swapQuotes = new Map<string, AmmQuote>();
   private activityWrites: Promise<void> = Promise.resolve();
@@ -129,6 +131,7 @@ class BackgroundController {
     this.notifyAccountsChanged();
     this.transferQuotes.clear();
     this.kemReview = undefined;
+    this.idReview = undefined;
     this.swapQuotes.clear();
     for (const id of this.pendingRequests.keys()) this.rejectApproval(id, "Wallet locked");
     chrome.storage.session?.remove?.(["unlockedSession"]);
@@ -592,10 +595,29 @@ class BackgroundController {
 
   // --- Internal Message Handler for UI ---
 
+  private sendReviewedEvm(active: DerivedAccountKeys, quote: EvmQuote, check: () => void) {
+    return new EvmTransactionClient(this.client.provider).send(active, quote, check, async update => {
+      await this.writeActivity(history => [{
+        hash: update.hash, type: "SETUP", nativeChain: true, account: active.cosmosAddress,
+        timestamp: history.find(item => item.hash === update.hash)?.timestamp || Date.now(), status: update.status,
+        gasCost: `${ethers.formatUnits(update.feeUqor, 6)} QOR`, error: update.error,
+      }, ...history.filter(item => item.hash !== update.hash)].slice(0, 100));
+    }, async update => {
+      await this.writeActivity(history => [{
+        hash: update.hash, type: "TRANSACTION", evmChain: true, evmHash: update.hash,
+        account: active.cosmosAddress, from: active.classicalAddress, to: quote.intent.to,
+        amount: formatEther(BigInt(quote.intent.value)), token: "QOR", gasCost: "",
+        timestamp: history.find(item => item.hash === update.hash)?.timestamp || Date.now(),
+        status: update.status, error: update.error,
+      }, ...history.filter(item => item.hash !== update.hash)].slice(0, 100));
+    });
+  }
+
   private setupInternalMessageListener() {
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // Only extension pages may invoke private vault/transfer messages.
-      if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL(""))) {
+      if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL("")) ||
+          (message?.type === "EXPORT_ACCOUNT_PRIVATE_KEY" && sender.url !== chrome.runtime.getURL("index.html"))) {
         sendResponse({ success: false, error: "Unauthorized wallet request" });
         return false;
       }
@@ -721,6 +743,21 @@ class BackgroundController {
         return true;
       }
 
+      case "EXPORT_ACCOUNT_PRIVATE_KEY": {
+        const active = this.getActiveAccount(), generation = this.vaultGeneration;
+        const index = this.unlockedVault?.activeAccountIndex;
+        if (!active || index === undefined || this.vaultMutationInProgress || message.address !== active.classicalAddress)
+          throw new Error("Unlock the selected account and try again.");
+        const envelope = await this.getEncryptedVault();
+        if (!envelope || typeof message.password !== "string" || !message.password) throw new Error("Enter your wallet password.");
+        const vault = await decryptVault(envelope, message.password) as unknown as VaultData;
+        if (this.vaultGeneration !== generation || this.getActiveAccount() !== active || this.vaultMutationInProgress)
+          throw new Error("Account changed. Open Settings again.");
+        const selected = vault.accounts[index];
+        if (!selected || selected.classicalAddress !== active.classicalAddress ||
+            ethers.computeAddress(selected.classicalPrivateKey) !== active.classicalAddress) throw new Error("Account key could not be verified.");
+        return selected.classicalPrivateKey;
+      }
       case "EXPORT_MNEMONIC": {
         if (!this.isUnlocked()) throw new Error("Wallet is locked");
         const generation = this.vaultGeneration;
@@ -815,21 +852,7 @@ class BackgroundController {
               this.transferInProgress = true;
               try {
                 await this.assertNoPendingNative(active!);
-                result = await new EvmTransactionClient(this.client.provider).send(active!, quote, assertCurrent, async update => {
-                  await this.writeActivity(history => [{
-                    hash: update.hash, type: "SETUP", nativeChain: true, account: active!.cosmosAddress,
-                    timestamp: history.find(item => item.hash === update.hash)?.timestamp || Date.now(), status: update.status,
-                    gasCost: `${ethers.formatUnits(update.feeUqor, 6)} QOR`, error: update.error,
-                  }, ...history.filter(item => item.hash !== update.hash)].slice(0, 100));
-                }, async update => {
-                  await this.writeActivity(history => [{
-                    hash: update.hash, type: "TRANSACTION", evmChain: true, evmHash: update.hash,
-                    account: active!.cosmosAddress, from: active!.classicalAddress, to: quote.intent.to,
-                    amount: formatEther(BigInt(quote.intent.value)), token: "QOR", gasCost: "",
-                    timestamp: history.find(item => item.hash === update.hash)?.timestamp || Date.now(),
-                    status: update.status, error: update.error,
-                  }, ...history.filter(item => item.hash !== update.hash)].slice(0, 100));
-                });
+                result = await this.sendReviewedEvm(active!, quote, assertCurrent);
               } finally { this.transferInProgress = false; }
             } else {
               const quote = pending.quote as QorTransferQuote;
@@ -867,6 +890,7 @@ class BackgroundController {
         return { resolved: true };
       }
 
+      case "GET_SPLIT_HISTORY":
       case "CREATE_WALLET_SPLIT":
       case "OPEN_WALLET_SPLIT": {
         const active = this.getActiveAccount(), generation = this.vaultGeneration;
@@ -874,14 +898,19 @@ class BackgroundController {
           if (!active || active.classicalAddress !== message.account || this.getActiveAccount() !== active || this.vaultGeneration !== generation || this.vaultMutationInProgress) throw new Error("Wallet changed. Open Split again.");
         };
         check();
+        if (message.type === "GET_SPLIT_HISTORY") return readSplitHistory(active!,check);
         if (message.type === "CREATE_WALLET_SPLIT") {
           const intent = validateSplit("zeni_createSplit", [message.draft]);
           if (intent.kind !== "createSplit") throw new Error("Invalid split.");
           const links = await createSplit(active!, intent.draft, check), result = [];
+          let digests: string[] | undefined;
+          if (message.inbox === true) {
+            try { digests = await deliverSplitRequests(active!,links,check); } catch { check(); }
+          }
           for (const link of links) {
             check();
-            const packet = message.short === true ? `relay1:${await deliverPacket(link.packet)}` : link.packet;
-            result.push({ payer: link.payer, amount: link.amount, url: splitUrl({ ...link, packet }) });
+            const packet: string = digests ? `relay1:${digests[result.length]}` : message.short === true && !message.inbox ? `relay1:${await deliverPacket(link.packet)}` : link.packet;
+            result.push({ payer: link.payer, amount: link.amount, delivered: !!digests, url: splitUrl({ ...link, packet }) });
           }
           check();
           return result;
@@ -1050,6 +1079,39 @@ class BackgroundController {
         } finally { this.transferInProgress = false; }
       }
 
+      case "OWNS_ZENI_ID": {
+        const active = this.getActiveAccount();
+        if (!active || active.classicalAddress !== message.account) throw new Error("Account changed.");
+        return ownsZeniId(active.classicalAddress, this.client.provider);
+      }
+      case "VERIFY_SPLIT_PARTICIPANT": {
+        const active = this.getActiveAccount(), generation = this.vaultGeneration;
+        if (!active || active.classicalAddress !== message.account) throw new Error("Open Split again.");
+        const person = await verifySplitParticipant(message.input, this.client.provider);
+        if (this.vaultGeneration !== generation || active !== this.getActiveAccount()) throw new Error("Account changed. Open Split again.");
+        return person;
+      }
+      case "REVIEW_ZENI_ID":
+      case "MINT_ZENI_ID": {
+        const active = this.getActiveAccount(), generation = this.vaultGeneration;
+        if (!active || this.vaultMutationInProgress || this.transferInProgress || this.approvalInProgress) throw new Error("Unlock Zeni and finish the current transaction first.");
+        const check = () => { if (this.getActiveAccount() !== active || this.vaultGeneration !== generation || this.vaultMutationInProgress) throw new Error("Account changed. Review again."); };
+        if (message.type === "REVIEW_ZENI_ID") {
+          this.idReview = undefined;
+          const review = await reviewZeniClaim(message.name, active, this.client.provider);
+          check(); this.idReview = { ...review, generation };
+          return review;
+        }
+        const review = this.idReview;
+        this.idReview = undefined;
+        if (!review || review.generation !== generation || review.id !== message.id || review.owner !== active.classicalAddress || review.expiresAt <= Date.now()) throw new Error("Review the Zeni ID claim again.");
+        this.transferInProgress = true;
+        try {
+          await this.assertNoPendingNative(active);
+          const quote = await prepareAuthorizedZeniClaim(review, active, this.client.provider, check);
+          return await this.sendReviewedEvm(active, quote, check);
+        } finally { this.transferInProgress = false; }
+      }
       case "REVIEW_KEM":
       case "REGISTER_KEM": {
         const active = this.getActiveAccount();
