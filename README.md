@@ -18,6 +18,7 @@ Zeni puts QoreChain's native signing and authorization flows inside the wallet. 
 | --- | --- |
 | Two keys, one wallet | Classical `secp256k1` and post-quantum `ML-DSA-87` keys, with PQ key registration when needed. |
 | Native QOR transfers | Native bank transfers signed with both classical and post-quantum signatures. |
+| Encrypted apps | [Zeni Split and confidential payment notes](docs/ENCRYPTED_APPS.md) encrypt expense details to registered ML-KEM-1024 recipients. |
 | Native swaps | Reviewed quotes, price impact, and an enforced minimum output through Diana's native AMM. |
 | Contract calls and deployment | Extension v0.1.4 handles PQ authorization setup, transaction review, signing, and broadcasting. |
 | Local custody | The extension encrypts its local vault with AES-256-GCM and 600,000 PBKDF2-SHA256 iterations. The iOS app uses biometric-protected Keychain storage. |
@@ -42,11 +43,11 @@ MetaMask can also transact on QoreChain when the required PQ authorization is ar
 3. Get testnet QOR from the [official Diana faucet](https://dashboard.qorechain.io/faucet).
 4. Send QOR, swap supported testnet assets, or connect to an app.
 
-The repository's packaged extension is **v0.1.4**. Store updates are released separately; check your installed version before testing contract calls. Earlier builds can have narrower website permissions and method support.
+The repository's packaged extension is **v0.1.7**. Store updates are released separately; use this build for confidential notes and Split.
 
 ### Chrome extension QOR transfers
 
-For manual installation, download the [v0.1.4 ZIP](https://zeni-wallet.vercel.app/downloads/zeni-wallet-extension-0.1.4.zip), extract it, open `chrome://extensions`, enable **Developer mode**, and select the extracted folder with **Load unpacked**. Chrome does not load the ZIP directly. Use Chrome 124 or newer.
+For manual installation, extract the [v0.1.7 ZIP](apps/web/public/downloads/zeni-wallet-extension-0.1.7.zip), open `chrome://extensions`, enable **Developer mode**, and select the extracted folder with **Load unpacked**. Chrome does not load the ZIP directly. Use Chrome 124 or newer.
 
 To build from source instead, run these commands from the repository root after installing dependencies:
 
@@ -190,7 +191,7 @@ pnpm zip:ext              # Package the extension release
 
 The ZIP is written to `artifacts/extension/` and copied to `apps/web/public/downloads/`. Browser checks are available through `test:browser`, `test:browser:extension`, and `test:browser:vault` in the extension package; see their scripts for local Chrome/Anvil prerequisites. Mocked and local-chain tests do not replace a funded Diana testnet check.
 
-Read the [PQC verification guide](docs/PQC-VERIFICATION.md), [security review](docs/SECURITY_REVIEW.md), [agent sessions live test guide](docs/AGENT_SESSIONS.md), and [Chrome Web Store submission guide](docs/CHROME_WEB_STORE.md).
+Read the [confidential notes and Zeni Split demo guide](docs/ENCRYPTED_APPS.md), [PQC verification guide](docs/PQC-VERIFICATION.md), [security review](docs/SECURITY_REVIEW.md), and [Chrome Web Store submission guide](docs/CHROME_WEB_STORE.md).
 
 ## Repository layout
 

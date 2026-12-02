@@ -12,7 +12,7 @@ Zeni is a browser wallet for QoreChain’s Diana Testnet. Create or import a wal
 - **Manage accounts:** Use one recovery phrase for your EVM-format and native QoreChain addresses. Your recovery phrase and wallet keys are stored locally in a vault encrypted with PBKDF2-SHA256 and AES-GCM.
 - **Trade:** Explore testnet markets and price history from on-chain swaps. Review estimated output, minimum received, slippage, and fees before swapping through a native liquidity pool.
 - **Connect to apps:** Supported websites can discover Zeni through EIP-6963. Review the requesting site before sharing an account. Message signatures, transfers, and supported EVM contract calls require separate approval.
-- **Manage permissions:** Use Apps to disconnect websites or create and revoke scoped agent sessions with spending limits and an expiry. An agent uses its own session key, not your recovery phrase.
+- **Manage permissions:** Use Apps to disconnect websites. Opening an encrypted split receipt for a website requires a separate approval from paying it.
 
 **Updating to 0.1.6:** Wallet creation and import now accept passwords of at least six characters, with inline feedback for short or mismatched entries. A longer, unique password is recommended. Existing users keep their wallet and password when updating through the same Chrome Web Store listing.
 
@@ -20,7 +20,7 @@ Zeni is a browser wallet for QoreChain’s Diana Testnet. Create or import a wal
 
 ## Upload package
 
-Run `pnpm zip:ext` from the repository root. Upload `artifacts/extension/zeni-wallet-extension-0.1.6.zip` directly; do not unzip and repackage its parent folder. The script also refreshes the root `zeni-wallet-extension.zip` for existing local workflows. It starts from a fresh archive to avoid retaining older hashed bundles and compares every archived file with the current build. Packaging also copies the ZIP to `apps/web/public/downloads/` and generates `apps/web/src/extension-release.json`; the landing page imports this version/filename rather than maintaining a separate download version. The web build rejects missing ZIPs, checksum mismatches, and mismatched release versions/manifests. Include the versioned public download in the release commit and deploy the web app after packaging.
+Run `pnpm zip:ext` from the repository root. Upload `artifacts/extension/zeni-wallet-extension-0.1.7.zip` directly; do not unzip and repackage its parent folder. The script also refreshes the root `zeni-wallet-extension.zip` for existing local workflows. It starts from a fresh archive to avoid retaining older hashed bundles and compares every archived file with the current build. Packaging also copies the ZIP to `apps/web/public/downloads/` and generates `apps/web/src/extension-release.json`; the landing page imports this version/filename rather than maintaining a separate download version. The web build rejects missing ZIPs, checksum mismatches, and mismatched release versions/manifests. Include the versioned public download in the release commit and deploy the web app after packaging.
 
 The manifest name matches the listing title. Use the existing store item to preserve the extension ID and wallet storage.
 
@@ -32,7 +32,7 @@ The wallet provider runs in the main world and the bridge runs in an isolated wo
 - `http://localhost/*`
 - `http://127.0.0.1/*`
 
-This enables third-party apps and local development. Only the `storage` API permission is requested. Network host permissions remain `https://api-testnet.qore.host/*` and `https://evm-testnet.qore.host/*`. There are no arbitrary RPC endpoints or remotely hosted scripts. Account access and signing require origin-specific approval; public chain reads are forwarded through a bounded method allowlist.
+This enables third-party apps and local development. Only the `storage` API permission is requested. Host permissions are restricted to the two Diana RPC services and `https://zeni-wallet.onrender.com/*` for encrypted note delivery. There are no arbitrary RPC endpoints or remotely hosted scripts. Account access and signing require origin-specific approval; public chain reads are forwarded through a bounded method allowlist.
 
 ## Privacy practices fields
 
