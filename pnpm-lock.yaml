@@ -236,6 +236,9 @@ importers:
       '@qorechain/asset-kit':
         specifier: ^0.1.0
         version: 0.1.0
+      '@qorechain/handles':
+        specifier: 0.1.0
+        version: 0.1.0
       '@qorechain/pqc':
         specifier: ^0.2.3
         version: 0.2.3
@@ -1016,6 +1019,9 @@ packages:
     resolution: {integrity: sha512-IdIJpbmJX8T+ctDnGPv50UGUM2o80TfrWAjU41UjUfIEaWTcTVt64fXQR8V86BDuXRlOuFAa9UiM4RtnyKD5Tg==}
     peerDependencies:
       viem: ^2.0.0
+
+  '@qorechain/handles@0.1.0':
+    resolution: {integrity: sha512-uUqhQ3IzCM9lyizJrKaTP7vp6ockpcf0YDRCWjOFaGy4/09xtNlr+CvfJLHHtEefrTXJhD/lhq/aaswUr18jVA==}
 
   '@qorechain/pqc@0.2.3':
     resolution: {integrity: sha512-YLzcfwkeq9mCyTcFf/BQFB7dsNIkyFcUluByp1zrJ7SRAkPj8cwPmv7jtw5Xeh7K80FgwzlvtBeZb/dzzknWZA==}
@@ -4568,6 +4574,12 @@ snapshots:
   '@qorechain/evm@0.14.0(viem@2.57.20(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@4.6.7))':
     dependencies:
       viem: 2.57.20(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@4.6.7)
+
+  '@qorechain/handles@0.1.0':
+    dependencies:
+      '@noble/curves': 2.4.0
+      '@noble/hashes': 2.4.0
+      bech32: 2.0.0
 
   '@qorechain/pqc@0.2.3':
     dependencies:
