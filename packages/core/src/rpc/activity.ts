@@ -1,9 +1,14 @@
-import { Transaction, formatUnits, getAddress } from 'ethers';
+import { Transaction, decodeBase64, formatUnits, getAddress, sha256, toUtf8String } from 'ethers';
 import { AMM_ASSETS, QORECHAIN_CONFIG } from '../account/constants.js';
 import { evmToBech32Address } from '../crypto/derivation.js';
+import { NOTE_POST } from './native-transaction.js';
 
 export interface ActivityTransfer { direction: 'in' | 'out' | 'self'; amount: string; token: string; counterparty?: string; }
 export interface AccountActivity {
+  encryptedNote?: { packet: string; sender: string; units: string };
+  noteFileRef?: { digest: string; sender: string; units: string; relay?: boolean };
+  outgoingNoteFile?: string;
+  importedNoteFile?: string;
   hash: string;
   type: 'SEND' | 'RECEIVE' | 'SELF' | 'SWAP' | 'SETUP' | 'TRANSACTION';
   account?: string;
@@ -111,12 +116,32 @@ export function parseAccountActivity(body: any, receipt: any, evmAddress: string
     else if (transfers.length && transfers.every(t => t.direction === 'self')) type = 'SELF';
   }
   const first = transfers[0];
+  const [send, post] = messages;
+  let encryptedNote: AccountActivity['encryptedNote'];
+  const memo = body?.body?.memo;
+  const noteFileRef = !failed && messages.length === 1 && send?.['@type'] === '/cosmos.bank.v1beta1.MsgSend' &&
+    send.to_address === native && send.amount?.length === 1 && send.amount[0]?.denom === 'uqor' &&
+    typeof memo === 'string' && /^zeni:note:(?:relay1|v1):0x[0-9a-f]{64}$/.test(memo)
+    ? { digest: memo.split(':')[3], relay: memo.startsWith('zeni:note:relay1:'), sender: send.from_address, units: send.amount[0].amount } : undefined;
+  if (!failed && messages.length === 2 && send?.['@type'] === '/cosmos.bank.v1beta1.MsgSend' &&
+      send.to_address === native && send.amount?.length === 1 && send.amount[0].denom === 'uqor' &&
+      post?.['@type'] === NOTE_POST && post.poster === send.from_address && typeof post.data === 'string' && post.data.length <= 22000) {
+    try {
+      const data = decodeBase64(post.data);
+      if (body.body.memo === `zeni:note:v1:${sha256(data)}`) {
+        const packet = toUtf8String(data);
+        if (packet.startsWith('["zeni-note/1",')) encryptedNote = { packet, sender: post.poster, units: send.amount[0].amount };
+      }
+    } catch { /* Other rollup posts are not payment notes. */ }
+  }
   const incoming = transfers.find(t => t.direction === 'in'), outgoing = transfers.find(t => t.direction === 'out');
   const fees = !isEvm && Array.isArray(body?.auth_info?.fee?.amount) ? body.auth_info.fee.amount.flatMap((value: any) => {
     const parsed = coin(value?.amount, value?.denom); return parsed ? [`${parsed.amount} ${parsed.token}`] : [];
   }) : [];
   return {
     hash: receipt.txhash.toUpperCase(), account: native, timestamp: Date.parse(receipt.timestamp),
+    ...(encryptedNote ? { encryptedNote } : {}),
+    ...(noteFileRef ? { noteFileRef } : {}),
     type, status: failed ? 'FAILED' : 'CONFIRMED', source: 'chain', nativeChain: true, evmHash,
     gasCost: fees.join(', '), transfers: failed ? [] : transfers.slice(0,32),
     ...(first && transfers.length === 1 && !failed ? { amount: first.amount, token: first.token, ...(first.direction === 'in' ? { from: first.counterparty } : { to: first.counterparty }) } : {}),

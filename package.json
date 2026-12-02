@@ -5,6 +5,7 @@
   "description": "Zeni \u2014 The Post-Quantum Smart Wallet for QoreChain",
   "license": "MIT",
   "scripts": {
+    "notes:inbox": "node scripts/note-inbox.mjs",
     "build": "pnpm -r run build",
     "dev:ext": "pnpm --filter @zeni/extension dev",
     "dev:web": "pnpm --filter @zeni/web dev",

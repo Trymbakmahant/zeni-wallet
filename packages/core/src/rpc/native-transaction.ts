@@ -1,10 +1,11 @@
 import { ethers, getBytes } from "ethers";
-import { buildRegisterPqcKeyMsg, clearPqcStatusCache, fetchPqcStatus, isRegisteredPqcKey, qorechainRegistry, resolveSignBytesVersion, signClassicalEth, signHybridEth, signProofOfPossession, type EncodeObject, type EthSignParams } from "@qorechain/sdk";
+import { buildRegisterPqcKeyMsg, clearPqcStatusCache, fetchPqcStatus, isRegisteredPqcKey, qorechainRegistry, qorechainTypes, resolveSignBytesVersion, signClassicalEth, signHybridEth, signProofOfPossession, type EncodeObject, type EthSignParams } from "@qorechain/sdk";
 import { QORECHAIN_CONFIG } from "../account/constants.js";
 import { derivePqcKeypair, type DerivedAccountKeys } from "../crypto/derivation.js";
 
 const WEI_PER_UQOR = 10n ** 12n;
 export const NATIVE_GAS_CAP = 600_000n;
+export const NOTE_POST = "/qorechain.rdk.v1.MsgPostRollupData";
 export interface NativeFeeBudget { setupFeeCap: string; setupGasPrice: string; }
 export interface NativeTxUpdate {
   hash: string;
@@ -74,15 +75,15 @@ export class NativeTransactionClient {
     }
   }
 
-  protected async broadcastNative(account: DerivedAccountKeys, message: EncodeObject | EncodeObject[], classical: boolean, quote: NativeFeeBudget, assertUnlocked: () => void, observer?: NativeTxObserver): Promise<NativeTxUpdate & { nextSequence: bigint }> {
+  protected async broadcastNative(account: DerivedAccountKeys, message: EncodeObject | EncodeObject[], classical: boolean, quote: NativeFeeBudget, assertUnlocked: () => void, observer?: NativeTxObserver, memo?: string): Promise<NativeTxUpdate & { nextSequence: bigint }> {
     const messages = Array.isArray(message) ? message : [message];
     const sequence = parseAccountSequence(await this.rest(`/cosmos/auth/v1beta1/accounts/${account.cosmosAddress}`));
-    const registry = qorechainRegistry();
+    const registry = qorechainRegistry([[NOTE_POST, qorechainTypes.rdk.MsgPostRollupData]]);
     const keypair = derivePqcKeypair(account);
     try {
       const params: EthSignParams = {
         account: { privateKey: account.classicalPrivateKey, publicKey: ethers.SigningKey.computePublicKey(account.classicalPrivateKey, true), pqc: keypair },
-        chainId: QORECHAIN_CONFIG.cosmosChainId, ...sequence, messages,
+        chainId: QORECHAIN_CONFIG.cosmosChainId, ...sequence, messages, memo,
         fee: { amount: [{ denom: "uqor", amount: quote.setupFeeCap }], gas: NATIVE_GAS_CAP.toString() },
         encodeMessage: (m) => registry.encodeAsAny(m),
         signBytesVersion: classical ? undefined : await resolveSignBytesVersion({ chainId: QORECHAIN_CONFIG.cosmosChainId, rest: QORECHAIN_CONFIG.restUrl, fetch: this.fetchImpl }),

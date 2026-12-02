@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { ethers } from 'ethers';
 import { qorechainTypes, verifyProofOfPossession, clearSignBytesCache, pqcSign, pqcVerify, hybridSignBytesV2 } from '@qorechain/sdk';
-import { deriveAccountKeys, derivePqcKeypair, QorTransferClient, evmToBech32Address, NativeTxError, repairPqcPublicKeyHash, parseAccountSequence } from '../dist/index.js';
+import { deriveAccountKeys, deriveKemKeypair, derivePqcKeypair, QorTransferClient, evmToBech32Address, NativeTxError, repairPqcPublicKeyHash, parseAccountSequence, NOTE_POST } from '../dist/index.js';
 const require = createRequire(import.meta.url);
 const sdkRequire = createRequire(require.resolve('@qorechain/sdk'));
 const { TxRaw, TxBody, AuthInfo } = sdkRequire('cosmjs-types/cosmos/tx/v1beta1/tx');
@@ -22,7 +22,24 @@ function fixture(options = {}) {
   };
   const fetch = async (url, init) => {
     const path = new URL(url).pathname;
+    if (path.startsWith('/v1/notes/')) {
+      if (init.method === 'POST') {
+        state.packet = JSON.parse(init.body).packet;
+        assert.equal(path, '/v1/notes/' + ethers.sha256(ethers.toUtf8Bytes(state.packet)));
+        state.events.push('upload');
+        return json({ digest: path.split('/').pop() });
+      }
+      state.events.push('readback');
+      return json({ packet: options.badStorage ? 'wrong ciphertext' : state.packet });
+    }
     if (path.endsWith('/node_info')) return json({ default_node_info: { network: 'qorechain-diana' } });
+    if (path.includes('/pqc/v1/kem/')) {
+      const address = path.split('/').pop();
+      if (address === account.cosmosAddress && !state.kemRegistered) return json({ found: false, key: null });
+      return json({ found: true, key: { address, algorithm_id: 2, public_key: ethers.encodeBase64(deriveKemKeypair(account).publicKey) } });
+    }
+    if (path.endsWith('/rollup/zeni-notes')) return options.noInbox ? json({ message: 'not found' }, 404) : json({ rollup: { rollup_id: 'zeni-notes', status: 'active', sequencing: 'based', ...options.inbox } });
+    if (path.endsWith('/rdk/v1/params')) return json({ params: { posted_data_fee_per_byte: '10', max_posted_data_bytes: '131072' } });
     if (path.includes('/pqc/v1/account/')) {
       if (options.statusFailure) return json({ message: 'unavailable' }, 503);
       return json(state.registered ? { found: true, account: { public_key: ethers.encodeBase64(options.mismatch ? new Uint8Array(2592) : keypair.publicKey), possession_proven: options.possessionProven ?? true } } : { found: false });
@@ -40,6 +57,15 @@ function fixture(options = {}) {
         const decoded = qorechainTypes.pqc.MsgRegisterPQCKeyV2.decode(message.value);
         assert.equal(body.extensionOptions.length, 0);
         assert.ok(verifyProofOfPossession({ chainId: 'qorechain-diana', account: account.cosmosAddress, publicKey: decoded.publicKey, proof: decoded.proofOfPossession }));
+      } else if (message.typeUrl.endsWith('MsgRegisterKEMKey')) {
+        assert.ok(state.registered);
+        const decoded = qorechainTypes.pqc.MsgRegisterKEMKey.decode(message.value);
+        assert.equal(decoded.algorithmId, 2);
+        assert.equal(decoded.sender, account.cosmosAddress);
+        assert.deepEqual(decoded.publicKey, deriveKemKeypair(account).publicKey);
+        const extension = qorechainTypes.pqcHybrid.PQCHybridSignature.decode(body.extensionOptions[0].value);
+        const b0 = TxBody.encode({ ...body, extensionOptions: [] }).finish();
+        assert.ok(pqcVerify(keypair.publicKey, hybridSignBytesV2('qorechain-diana', b0, raw.authInfoBytes), extension.pqcSignature));
       } else {
         assert.ok(state.registered);
         assert.equal(message.typeUrl, '/cosmos.bank.v1beta1.MsgSend');
@@ -47,6 +73,18 @@ function fixture(options = {}) {
         assert.equal(transfer.fromAddress, account.cosmosAddress);
         assert.equal(transfer.toAddress, evmToBech32Address(recipient));
         assert.deepEqual(transfer.amount, [{ denom: 'uqor', amount: options.units ?? '1000000' }]);
+        if (options.relay) {
+          assert.equal(body.messages.length, 1);
+          assert.equal(body.memo, 'zeni:note:relay1:' + ethers.sha256(ethers.toUtf8Bytes(state.packet)));
+        } else if (options.note) {
+          assert.equal(body.messages.length, 2);
+          assert.equal(body.messages[1].typeUrl, NOTE_POST);
+          const post = qorechainTypes.rdk.MsgPostRollupData.decode(body.messages[1].value);
+          assert.equal(post.poster, account.cosmosAddress);
+          assert.equal(post.rollupId, 'zeni-notes');
+          assert.equal(body.memo, `zeni:note:v1:${ethers.sha256(post.data)}`);
+          assert.ok(!ethers.toUtf8String(post.data).includes(options.note));
+        }
         assert.equal(body.extensionOptions[0].typeUrl, '/qorechain.pqc.v1.PQCHybridSignature');
         const extension = qorechainTypes.pqcHybrid.PQCHybridSignature.decode(body.extensionOptions[0].value);
         const b0 = TxBody.encode({ ...body, extensionOptions: [] }).finish();
@@ -57,7 +95,8 @@ function fixture(options = {}) {
       if (path.endsWith('/simulate')) { options.onSimulate?.(); return json({ gas_info: { gas_used: options.simulatedGas ?? '100000' } }); }
       const hash = ethers.sha256(bytes).slice(2).toUpperCase();
       assert.ok(state.updates.some(u => u.hash === hash && u.status === 'PENDING'));
-      state.events.push(registration ? 'register' : 'transfer'); state.native.push({ registration, hash, auth });
+      const kem = message.typeUrl.endsWith('MsgRegisterKEMKey');
+      state.events.push(registration ? 'register' : kem ? 'kem' : 'transfer'); state.native.push({ registration, kem, hash, auth });
       if (options.networkFailure) throw new Error('Network timeout');
       return json({ tx_response: { code: options.checkCode ?? 0, raw_log: 'CheckTx refused' } });
     }
@@ -65,6 +104,7 @@ function fixture(options = {}) {
       if (options.lookupFailure) return json({ message: 'unavailable' }, 503);
       state.events.push('confirmed');
       if (!options.deliverCode) { state.sequence++; if (state.native.at(-1).registration) state.registered = true; }
+      if (!options.deliverCode && state.native.at(-1).kem) state.kemRegistered = true;
       return json({ tx_response: { height: '12345', code: options.deliverCode ?? 0, raw_log: 'DeliverTx refused' } });
     }
     throw new Error(`Unexpected REST call: ${path}`);
@@ -72,6 +112,59 @@ function fixture(options = {}) {
   const observe = async update => { state.updates.push(update); };
   return { state, client: new QorTransferClient(provider, fetch), observe };
 }
+test('first use bootstraps signing then hybrid-binds the recoverable KEM key; repeat use does not overwrite it', async () => {
+  const { client, observe, state } = fixture();
+  const budget = await client.kemBudget(account);
+  assert.equal(budget.maxFee, '0.18');
+  await client.registerKem(account, budget, () => {}, observe);
+  assert.deepEqual(state.events, ['register', 'confirmed', 'kem', 'confirmed']);
+  assert.equal(await client.kemBudget(account), null);
+});
+
+test('encrypted packet and bank transfer are covered by one hybrid signature and one fee review', async () => {
+  const note = 'private reimbursement';
+  const { client, observe, state } = fixture({ registered: true, note });
+  const quote = await client.prepare(account, recipient, '1', note, 'zeni-notes');
+  assert.equal(BigInt(quote.note.dataFeeUqor), 10n * BigInt(ethers.toUtf8Bytes(quote.note.packet).length));
+  assert.equal(ethers.parseUnits(quote.maxNetworkFee, 6), BigInt(quote.setupFeeCap) + BigInt(quote.note.dataFeeUqor));
+  await client.send(account, quote, () => {}, observe, observe);
+  assert.deepEqual(state.events, ['transfer', 'confirmed']);
+});
+
+test('missing or incompatible inbox never falls back to a fingerprint-only payment', async () => {
+  for (const options of [{noInbox:true}, {inbox:{status:'paused'}}, {inbox:{execution_vm:'qledger-v1'}}]) {
+    const { client, state } = fixture(options);
+    await assert.rejects(client.prepare(account, recipient, '1', 'private receipt', 'zeni-notes'), /inbox/);
+    assert.deepEqual(state.native, []);
+  }
+});
+
+test('inbox disappearing after review blocks even the signing-key bootstrap', async () => {
+  const options = { registered: false };
+  const { client, observe, state } = fixture(options);
+  const quote = await client.prepare(account, recipient, '1', 'private receipt', 'zeni-notes');
+  options.noInbox = true;
+  await assert.rejects(client.send(account, quote, () => {}, observe, observe), /provision/);
+  assert.deepEqual(state.native, []);
+});
+
+test('relay review is offline with respect to storage; upload and readback precede native broadcasts', async () => {
+  for (const badStorage of [true, false]) {
+    const { client, state, observe } = fixture({ relay: true, badStorage });
+    const quote = await client.prepare(account, recipient, '1', 'private receipt');
+    assert.deepEqual(state.events, []);
+    const send = client.send(account, quote, () => {}, observe, observe);
+    if (badStorage) {
+      await assert.rejects(send, /No QOR sent/);
+      assert.deepEqual(state.events, ['upload','readback']);
+    } else {
+      await send;
+      assert.deepEqual(state.events, ['upload','readback','register','confirmed','transfer','confirmed']);
+      assert.ok(!state.packet.includes('private receipt'));
+    }
+  }
+});
+
 for (const registered of [false, true]) test(`native bank transfer has verified PQC signature (registered=${registered})`, async () => {
   const { client, state, observe } = fixture({ registered });
   const quote = await client.prepare(account, recipient, '1');
