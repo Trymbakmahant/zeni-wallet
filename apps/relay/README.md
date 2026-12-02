@@ -29,6 +29,19 @@ There is an aggregate 2,400-requests/minute and 10-pairings/minute limit per soc
 
 API:
 
+### Durable encrypted notes and Split receipts
+
+1. In a dedicated Supabase project, apply [`notes.sql`](notes.sql) once. Leave RLS enabled and do not add public table policies.
+2. On **the relay service only** (Render Environment or Compose), set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Use the project URL and server-side service-role credential, never a wallet secret. Do not put this credential in a `VITE_*` variable or a browser build.
+3. In `ALLOWED_ORIGINS`, **keep existing mobile/web origins** and add the Split site and `chrome-extension://<installed-extension-id>` (from `chrome://extensions`). Add unpacked test IDs and loopback web origins explicitly for development.
+4. Redeploy the Node relay, then distribute the rebuilt extension and web app. Clients use `https://zeni-wallet.onrender.com/v1/notes/`. `/healthz` only checks the pairing service; a GET to `/v1/notes/0x` followed by 64 zeroes should return `404` with `Note not found` for a configured empty store, not `503` or the old `Not found` route.
+
+`POST /v1/notes/:digest` accepts `{packet}`; `GET` returns the same object. The digest is `0x` + lowercase SHA-256 of the exact packet UTF-8 bytes. Writes require a permitted browser Origin, an exact digest match, and a bounded versioned encrypted envelope. Inserts are idempotent. No list, replacement or delete endpoint is exposed. Route validation checks format, not sender authenticity: the recipient verifies the registered signer and decrypts locally. Mobile session storage remains unchanged; without database configuration only the new routes return 503.
+
+Retention: packet rows persist across relay restarts, without automatic expiry. Anyone with the digest can retrieve the encrypted envelope, including its public sender, recipient, and payment context. Never log bodies, database credentials or private keys. Deleting a row or losing backups breaks future retrieval. Set database spending/storage alerts, backups, and trusted ingress rate limits before a public launch; browser origins alone do not authenticate uploads. A verified upload can remain even if the subsequent payment fails.
+
+### Pairing API
+
 - `POST /v1/sessions` with browser Origin and `{name}`: returns session ID plus separate browser/wallet pairing credentials.
 - `GET /v1/sessions/:id`: authenticated site metadata and expiry.
 - `POST /v1/sessions/:id/activate`: wallet only, consumes the QR credential and returns the session wallet token.

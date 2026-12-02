@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { digestOf, supabaseNotes, validPacket } from './note-store.mjs';
 
 const hash = value => createHash('sha256').update(value).digest();
 const secret = () => randomBytes(32).toString('base64url');
@@ -10,7 +11,7 @@ const validOrigin = value => {
 };
 
 /** Ephemeral, single-instance encrypted mailbox. The relay never receives the encryption key. */
-export function createRelay({ allowedOrigins = [], maxSessions = 1000, pairingTTL = 300000, sessionTTL = 3600000, now = Date.now, rateLimit = 2400 } = {}) {
+export function createRelay({ allowedOrigins = [], noteStore = null, maxSessions = 1000, pairingTTL = 300000, sessionTTL = 3600000, now = Date.now, rateLimit = 2400 } = {}) {
   const sessions = new Map(), rates = new Map();
   const allowed = origin => validOrigin(origin) && (!allowedOrigins.length || allowedOrigins.includes(origin));
   const cleanup = () => {
@@ -24,8 +25,10 @@ export function createRelay({ allowedOrigins = [], maxSessions = 1000, pairingTT
     res.setHeader('Referrer-Policy', 'no-referrer');
     const reply = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
     const origin = req.headers.origin;
+    const notePath = /^\/v1\/notes\/(0x[0-9a-f]{64})$/.exec(req.url);
     if (origin) {
-      if (!allowed(origin)) return reply(403, { error: 'Origin is not allowed' });
+      const extensionAllowed = notePath && /^chrome-extension:\/\/[a-p]{32}$/.test(origin) && allowedOrigins.includes(origin);
+      if (!allowed(origin) && !extensionAllowed) return reply(403, { error: 'Origin is not allowed' });
       res.setHeader('Access-Control-Allow-Origin', origin); res.setHeader('Vary', 'Origin');
     }
     if (req.method === 'OPTIONS') {
@@ -50,6 +53,25 @@ export function createRelay({ allowedOrigins = [], maxSessions = 1000, pairingTT
       return JSON.parse(Buffer.concat(chunks).toString('utf8'));
     };
     try {
+      if (notePath) {
+        if (!noteStore) return reply(503, { error: 'Note storage unavailable' });
+        const digest = notePath[1];
+        if (req.method === 'POST') {
+          if (!origin) return reply(403, { error: 'A permitted browser Origin is required' });
+          rate.noteWrites = (rate.noteWrites || 0) + 1;
+          if (rate.noteWrites > 60) return reply(429, { error: 'Note upload limit reached' });
+          const { packet } = await body();
+          if (!validPacket(packet) || digestOf(packet) !== digest) return reply(400, { error: 'Invalid encrypted packet or digest' });
+          try { await noteStore.put(digest, packet); } catch { return reply(503, { error: 'Note storage unavailable' }); }
+          return reply(200, { digest });
+        }
+        if (req.method !== 'GET') return reply(405, { error: 'Method not allowed' });
+        let packet;
+        try { packet = await noteStore.get(digest); } catch { return reply(503, { error: 'Note storage unavailable' }); }
+        if (packet === null) return reply(404, { error: 'Note not found' });
+        if (!validPacket(packet) || digestOf(packet) !== digest) return reply(503, { error: 'Invalid stored note' });
+        return reply(200, { packet });
+      }
       if (url.pathname === '/v1/sessions' && req.method === 'POST') {
         if (!origin || !allowed(origin)) return reply(403, { error: 'A permitted browser Origin is required' });
         if (++rate.creates > 10) return reply(429, { error: 'Pairing rate limit exceeded' });
@@ -114,7 +136,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const port = Number(process.env.PORT || 8787);
   const allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
   if (process.env.NODE_ENV === 'production' && !allowedOrigins.length) throw new Error('Set ALLOWED_ORIGINS for production');
-  const server = createRelay({ allowedOrigins });
+  const server = createRelay({ allowedOrigins, noteStore: supabaseNotes(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY) });
   server.listen(port, process.env.HOST || '127.0.0.1', () => console.log(`Zeni relay listening on port ${port}`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { server.close(); server.closeIdleConnections(); });
 }

@@ -4,6 +4,8 @@ services:
     restart: unless-stopped
     environment:
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set comma-separated HTTPS web-app origins}
+      SUPABASE_URL: ${SUPABASE_URL:-}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY:-}
     expose: ["8787"]
     read_only: true
     cap_drop: [ALL]

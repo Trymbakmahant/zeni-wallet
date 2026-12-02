@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRelay } from '../src/server.mjs';
 import { randomBytes } from 'node:crypto';
+import { digestOf, supabaseNotes } from '../src/note-store.mjs';
 
 async function fixture(t, options = {}) {
   const server = createRelay({ allowedOrigins: ['https://app.example'], ...options });
@@ -14,6 +15,37 @@ async function fixture(t, options = {}) {
   const create = async () => (await api('/v1/sessions', 'POST', { name: 'Example' })).json();
   return { api, create };
 }
+
+test('notes persist across relay instances, deduplicate, and never accept a mismatched fingerprint or plaintext', async t => {
+  const rows = new Map();
+  const store = supabaseNotes('https://db.example', 'test-credential', async (url, init) => {
+    assert.equal(init.headers.apikey, 'test-credential');
+    if (init.method === 'POST') {
+      assert.match(init.headers.Prefer, /ignore-duplicates/);
+      const { digest, packet } = JSON.parse(init.body);
+      if (!rows.has(digest)) rows.set(digest, packet);
+      return new Response(null, { status: 201 });
+    }
+    const entry = rows.get(new URL(url).searchParams.get('digest').slice(3));
+    return Response.json(entry ? [{packet:entry}] : []);
+  });
+  const { api } = await fixture(t, { noteStore: store });
+  for (const [purpose, ctx] of [['transfer','5'], ['split',`${crypto.randomUUID()}:0.5`]]) {
+    const a = 'qor1'+'a'.repeat(38), b = 'qor1'+'b'.repeat(38);
+    const packet = JSON.stringify(['zeni-note/1','qorechain-diana',purpose,ctx,a,b,...[1568,12,17,4627].map(n=>randomBytes(n).toString('base64'))]);
+    const path = '/v1/notes/'+digestOf(packet);
+    assert.equal((await api(path)).status,404);
+    for (let i=0;i<2;i++) assert.equal((await api(path,'POST',{packet})).status,200);
+    const fresh = await fixture(t,{ noteStore:store });
+    assert.equal((await (await fresh.api(path)).json()).packet,packet);
+    assert.equal((await api('/v1/notes/0x'+'a'.repeat(64),'POST',{packet})).status,400);
+    assert.equal((await api(path,'DELETE')).status,405);
+  }
+  assert.equal(rows.size,2);
+  const plain = 'my secret', path = '/v1/notes/'+digestOf(plain);
+  assert.equal((await api(path,'POST',{packet:plain})).status,400);
+  assert.equal((await (await fixture(t)).api(path)).status,503);
+});
 
 test('creation requires an allowed Origin; session credentials enforce role separation', async t => {
   const { api, create } = await fixture(t);
