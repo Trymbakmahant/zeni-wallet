@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import { resolve } from "path";
 
 export default defineConfig({
+  define: { __ZENI_NOTE_INBOX__: JSON.stringify(process.env.VITE_ZENI_NOTE_INBOX || "") },
   plugins: [react()],
   build: {
     outDir: "dist",

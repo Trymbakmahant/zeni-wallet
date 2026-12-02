@@ -1,4 +1,9 @@
-# Agent Sessions — live test guide
+# Agent Sessions — archived test guide
+
+This guide describes the retired extension UI and scripts. They are not in the
+current release. Removing them does **not** revoke existing `x/abstractaccount`
+authenticators: revoke them with the original account using QoreChain tooling
+or the previous extension before retiring an agent. Zeni Connect pairing is unaffected.
 
 Zeni Sessions delegate a scoped, disposable key to an agent. The mandate lives in
 QoreChain's `x/abstractaccount` module — per-transaction caps, daily budgets, denom

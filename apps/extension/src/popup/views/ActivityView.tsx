@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Send, ArrowDownLeft, ArrowUpDown, Clock, Trash2, RefreshCw } from "lucide-react";
 import { useWallet, type ActivityItem } from "../context/WalletContext";
 import { TransactionExplorerLink } from "../components/TransactionExplorerLink";
+import { NoteFileDownload } from "../components/NoteFileDownload";
 
 function title(item: ActivityItem) {
   if (item.status === 'FAILED') return 'Failed transaction';
@@ -13,6 +14,42 @@ function title(item: ActivityItem) {
   if (item.type === 'RECEIVE') return `Received ${detail}`;
   if (item.type === 'SEND') return `${item.status === 'CONFIRMED' ? 'Sent' : 'Send'} ${detail}`;
   return 'On-chain transaction';
+}
+
+function DecryptedMemo({ hash, needsFile }: { hash: string; needsFile: boolean }) {
+  const [label, setLabel] = useState("Opening confidential note…");
+  const [opened, setOpened] = useState(false);
+  const [failed, setFailed] = useState(false), [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (needsFile) return;
+    setFailed(false); setLabel("Opening confidential note…");
+    let active = true;
+    chrome.runtime.sendMessage({ type: "OPEN_ACTIVITY_NOTE", hash }, response => {
+      const err = chrome.runtime.lastError;
+      if (active) {
+        setFailed(!!err || !response?.success);
+        setLabel(!err && response?.success ? `🔒 PQC Decrypted Memo: "${response.data}"` : "Note unavailable or not verified. The payment status is unchanged.");
+      }
+    });
+    return () => { active = false; };
+  }, [hash, needsFile, attempt]);
+  if (needsFile && !opened) return <div className="mt-2 text-xs text-zinc-300">
+    <label>Open the encrypted note file from the sender
+      <input type="file" accept=".json,application/json" className="block mt-1 w-full" onChange={async e => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (!file) return;
+        try {
+          if (file.size > 16000) throw new Error("Note file is too large.");
+          const r = await chrome.runtime.sendMessage({ type: "OPEN_ACTIVITY_NOTE", hash, packet: await file.text() });
+          if (!r?.success) throw new Error(r?.error || "Could not open this note.");
+          setLabel(`🔒 PQC Decrypted Memo: "${r.data}"`); setOpened(true);
+        } catch (err) { setLabel((err as Error).message); }
+      }} />
+    </label>
+    {label !== "Opening confidential note…" && <p role="status">{label}</p>}
+  </div>;
+  return <p className="text-xs text-amber-200 whitespace-pre-wrap break-words">{label} {failed && <button onClick={() => setAttempt(n => n + 1)} className="underline">Retry note</button>}</p>;
 }
 
 export const ActivityView: React.FC = () => {
@@ -63,6 +100,8 @@ export const ActivityView: React.FC = () => {
           </div>
           <div className="min-w-0 flex-1 break-words">
             <h3 className="font-semibold text-xs text-white">{title(item)}</h3>
+            {(item.encryptedNote || item.noteFileRef) && <DecryptedMemo key={`${activeAddress}:${item.hash}`} hash={item.hash} needsFile={!!item.noteFileRef && !item.noteFileRef.relay && !item.importedNoteFile} />}
+            {item.outgoingNoteFile && item.status === "CONFIRMED" && <NoteFileDownload hash={item.hash} packet={item.outgoingNoteFile} />}
             <p className={`text-[10px] mt-1 ${item.status === 'FAILED' ? 'text-red-400' : item.status === 'PENDING' ? 'text-amber-400' : 'text-emerald-400'}`}>
               {item.type === 'SWAP' && !item.nativeChain ? 'DEMO · Not on chain' : item.status}{item.source === 'chain' || item.source === 'merged' ? ' · On chain' : ' · Local record'}
             </p>

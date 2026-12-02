@@ -32,6 +32,11 @@ const MainLayout: React.FC = () => {
     return <main className="flex h-full flex-col justify-center gap-5 bg-black px-6 text-white">
       <span className="text-xs font-mono uppercase tracking-wider text-[#E06341]">Zeni Wallet updated</span>
       <h1 className="text-3xl font-semibold">What's new in {pendingRelease}</h1>
+      {pendingRelease === "0.1.7" && <ul className="list-disc space-y-3 pl-5 text-sm text-zinc-300">
+        <li>Enable confidential notes in Receive to register your encryption key.</li>
+        <li>Open Zeni Split from Apps to share encrypted expense requests and settle in native QOR.</li>
+        <li>Agent Sessions is retired. Removing its interface does not revoke existing on-chain grants.</li>
+      </ul>}
       {pendingRelease === "0.1.6" && <ul className="list-disc space-y-3 pl-5 text-sm text-zinc-300">
         <li>When creating or importing a wallet, choose a password of at least 6 characters. A longer, unique password is safer.</li>
         <li>Setup now explains when a password is too short or the confirmation does not match. Your current password still works.</li>

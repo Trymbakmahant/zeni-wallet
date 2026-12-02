@@ -1,14 +1,14 @@
 // Zeni's own app suite. Every entry is built or operated by the Zeni team —
 // no third-party projects are listed here.
 
-export type ToolId = "stamp" | "connections" | "sessions";
+export type ToolId = "stamp" | "connections";
 
 export interface ZeniTool {
   id: ToolId;
   name: string;
   tagline: string;
   accent: string;
-  icon: "stamp" | "connections" | "sessions";
+  icon: "stamp" | "connections";
 }
 
 export interface ZeniWebApp {
@@ -24,7 +24,7 @@ export interface ZeniRoadmap {
   name: string;
   tagline: string;
   accent: string;
-  icon: "sessions" | "escrow" | "seal" | "names";
+  icon: "escrow" | "seal" | "names";
 }
 
 // Mini-apps that run inside the extension itself.
@@ -42,13 +42,6 @@ export const ZENI_TOOLS: ZeniTool[] = [
     tagline: "See which sites hold a wallet connection. Revoke in one tap.",
     accent: "#38BDF8",
     icon: "connections",
-  },
-  {
-    id: "sessions",
-    name: "Zeni Sessions",
-    tagline: "Agent keys with chain-enforced spend mandates — limits, expiry, instant revoke.",
-    accent: "#FBBF24",
-    icon: "sessions",
   },
 ];
 

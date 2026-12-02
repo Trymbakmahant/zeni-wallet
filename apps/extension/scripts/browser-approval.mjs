@@ -79,8 +79,16 @@ try {
     const status = { isInitialized: true, isUnlocked: true, activeAddress: '0x2222222222222222222222222222222222222222', onChainBalance: '10', pqcPublicKeyHash: ${JSON.stringify(keccak256(testKey))} };
     status.accounts = [{ index: 0, name: 'Account 1', address: status.activeAddress, cosmosAddress: 'qor1mock' }];
     status.activeAccountIndex = 0;
+    status.cosmosAddress = status.accounts[0].cosmosAddress;
+    window.kemRegistrations = 0;
     window.walletStatus = status;
     window.chrome.runtime = { sendMessage(message, callback) {
+      if (message.type === 'REVIEW_KEM') return Promise.resolve({ success: true, data: window.kemRegistrations
+        ? { registered: true } : { id: 'kem-review', maxFee: '0.18', bootstrap: true, expires: Date.now() + 120000 } });
+      if (message.type === 'REGISTER_KEM' && message.id === 'kem-review') {
+        window.kemRegistrations++;
+        return Promise.resolve({ success: true, data: { hash: 'AA'.repeat(32) } });
+      }
       if (message.type === 'ADD_ACCOUNT') {
         if (message.password !== 'test wallet password') return callback({ success: false, error: 'Incorrect wallet password' });
         const index = status.accounts.length;
@@ -186,6 +194,16 @@ try {
   await until(`document.body.textContent.includes('Checking Diana testnet')`);
   assert.ok(await evaluate(`!document.body.textContent.includes('Registered key differs') && !document.body.textContent.includes('Matches this wallet')`));
   await clickText('Home'); // Aborts the pending request on unmount.
+  await clickText('Receive');
+  await until(`document.querySelector('dialog[open]')?.textContent.includes('0.18 QOR')`);
+  assert.equal(await evaluate('window.kemRegistrations'), 0);
+  await clickText('Confirm & enable private notes');
+  await until(`document.querySelector('dialog[open]')?.textContent.includes('Ready to receive')`);
+  await evaluate(`document.querySelector('[aria-label="Close Receive"]').click()`);
+  await clickText('Receive');
+  await until(`document.querySelector('dialog[open]')?.textContent.includes('Ready to receive')`);
+  assert.ok(await evaluate(`!document.querySelector('dialog').textContent.includes('Confirm & enable') && window.kemRegistrations === 1`));
+  await evaluate(`document.querySelector('[aria-label="Close Receive"]').click()`);
   await evaluate(`window.pqcMode = 'match'`);
   await clickText('Settings');
   await until(`document.body.textContent.includes('Matches this wallet')`);

@@ -20,9 +20,9 @@ test('provider supports HTTPS apps and loopback development without subframes or
   assert.deepEqual(manifest.web_accessible_resources, []);
 });
 
-test('store beta requests only storage and the two necessary RPC hosts', () => {
+test('store beta requests storage and only the two RPC hosts and note relay', () => {
   assert.deepEqual(manifest.permissions, ['storage']);
-  assert.deepEqual(manifest.host_permissions, ['https://api-testnet.qore.host/*', 'https://evm-testnet.qore.host/*']);
+  assert.deepEqual(manifest.host_permissions, ['https://api-testnet.qore.host/*', 'https://evm-testnet.qore.host/*', 'https://zeni-wallet.onrender.com/*']);
   assert.equal(manifest.optional_host_permissions, undefined);
   assert.equal(manifest.optional_permissions, undefined);
 });

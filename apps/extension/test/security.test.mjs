@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as ethers from 'ethers';
-import { newVaultPasswordError, validateDappRequest, mergeAccountActivity, EVM_READ_METHODS, validateEvmRead, MAX_DAPP_REQUEST_BYTES } from '../../../packages/core/dist/index.js';
+import { newVaultPasswordError, validateDappRequest, validateSplit, mergeAccountActivity, EVM_READ_METHODS, validateEvmRead, MAX_DAPP_REQUEST_BYTES } from '../../../packages/core/dist/index.js';
 
 const source = readFileSync(new URL('../src/background/service-worker.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
@@ -67,7 +67,12 @@ function fixture() {
     },
     repairPqcPublicKeyHash: (value) => value,
     AmmSwapClient: class { async balances() { return { QOR: "0", fUSD: "0", fETH: "0", fBTC: "0" }; } },
-    newVaultPasswordError, validateDappRequest, mergeAccountActivity, EVM_READ_METHODS, validateEvmRead, MAX_DAPP_REQUEST_BYTES,
+    newVaultPasswordError, validateDappRequest, validateSplit, mergeAccountActivity, EVM_READ_METHODS, validateEvmRead, MAX_DAPP_REQUEST_BYTES,
+    async openSplit() { if (decryptGate) await decryptGate; return { title: 'PRIVATE RECEIPT' }; },
+    async openNote(_active, packet, sender, purpose, units) {
+      assert.deepEqual([packet, sender, purpose, units], ['encrypted fixture', 'sender', 'transfer', '200']);
+      return 'private fixture text';
+    },
     AccountActivityClient: class {
       async page() {
         historyCalls++;
@@ -264,6 +269,25 @@ async function connected() {
   return { f, p };
 }
 const pendingRequest = async f => (await f.message('GET_PENDING_APPROVALS')).data[0];
+
+test('split receipt plaintext requires approval and cannot leave a wallet locked during decryption', async () => {
+  const { f, p } = await connected();
+  const link = { recipient: 'qor1ff44amgm07w2nrfuk6u25kfu8tlprdm2yj52dp', splitId: crypto.randomUUID(), amount: '0.5', packet: 'mock packet' };
+  for (const decision of ['reject', 'approve', 'lock']) {
+    p.messages.length = 0;
+    await p.request('zeni_openSplit', 22, [link]);
+    assert.equal(p.messages.length, 0);
+    const pending = await pendingRequest(f);
+    assert.equal(pending.intent.kind, 'openSplit');
+    let resume;
+    if (decision === 'lock') f.deferDecrypt(new Promise(resolve => { resume = resolve; }));
+    const approval = f.message('RESOLVE_APPROVAL', { internalId: pending.internalId, approved: decision !== 'reject' });
+    if (resume) { await new Promise(resolve => setImmediate(resolve)); await f.message('LOCK_VAULT'); resume(); }
+    await approval;
+    assert.equal(JSON.stringify(p.messages).includes('PRIVATE RECEIPT'), decision === 'approve');
+    assert.equal(f.transfers.length, 0);
+  }
+});
 
 test('message signatures require explicit approval and verify against the requested account', async () => {
   const { f, p } = await connected();
@@ -532,6 +556,20 @@ test('provider delivers validated account-change events and supports removing li
   emit([keys.classicalAddress]); assert.deepEqual(seen[1], [keys.classicalAddress]);
   window.zeni.removeListener('accountsChanged', listener); emit([]);
   assert.equal(seen.length, 2);
+});
+
+test('note file import checks the payment fingerprint and saves only ciphertext for reopening', async () => {
+  const f = fixture(); await f.create();
+  const hash = 'AB'.repeat(32), packet = 'encrypted fixture';
+  const ref = { digest: ethers.sha256(ethers.toUtf8Bytes(packet)), sender: 'sender', units: '200' };
+  f.history([{ hash, account: keys.cosmosAddress, type: 'RECEIVE', noteFileRef: ref, timestamp: 1, status: 'CONFIRMED' }]);
+  await f.message('GET_ACCOUNT_ACTIVITY');
+  assert.equal((await f.message('OPEN_ACTIVITY_NOTE', { hash, packet: 'different file' })).success, false);
+  const imported = await f.message('OPEN_ACTIVITY_NOTE', { hash, packet });
+  assert.equal(imported.data, 'private fixture text', imported.error);
+  assert.equal(f.stored.activityHistory[0].importedNoteFile, packet);
+  assert.ok(!JSON.stringify(f.stored).includes('private fixture text'));
+  assert.equal((await f.message('OPEN_ACTIVITY_NOTE', { hash })).data, 'private fixture text');
 });
 
 test('chain receipts merge incoming transfers with local activity and are not removed by clearing local history', async () => {

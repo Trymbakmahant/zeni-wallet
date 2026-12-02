@@ -33,10 +33,9 @@ import {
   bech32ToEvmAddress,
   encryptVault,
   decryptVault,
-  SessionClient,
-  signAuthenticatorLinkSecp256k1,
-  hexToBytes,
-  bytesToHex,
+  openNote,
+  retrievePacket,
+  type SplitIntent, validateSplit, createSplit, openSplit,
 } from "@zeni/core";
 import { ethers, formatEther, parseEther } from "ethers";
 
@@ -48,7 +47,7 @@ interface PendingRequest {
   favIconUrl?: string;
   payload: { method: string; params?: any[] };
   account?: string;
-  intent?: DappIntent;
+  intent?: DappIntent | SplitIntent;
   quote?: QorTransferQuote | EvmQuote;
   quoteVersion?: number;
   state: "PENDING" | "APPROVED" | "SIGNING" | "SUBMITTED" | "CONFIRMED" | "FAILED";
@@ -79,6 +78,7 @@ class BackgroundController {
   private dAppPorts = new Map<string, chrome.runtime.Port>();
   private transferQuotes = new Map<string, QorTransferQuote>();
   private transferInProgress = false;
+  private kemReview?: { account: DerivedAccountKeys; id: string; expires: number; budget: NonNullable<Awaited<ReturnType<QorTransferClient["kemBudget"]>>> };
   private swapQuotes = new Map<string, AmmQuote>();
   private activityWrites: Promise<void> = Promise.resolve();
   private unlockedVault: VaultData | null = null;
@@ -128,6 +128,7 @@ class BackgroundController {
     this.unlockedVault = null;
     this.notifyAccountsChanged();
     this.transferQuotes.clear();
+    this.kemReview = undefined;
     this.swapQuotes.clear();
     for (const id of this.pendingRequests.keys()) this.rejectApproval(id, "Wallet locked");
     chrome.storage.session?.remove?.(["unlockedSession"]);
@@ -420,6 +421,8 @@ class BackgroundController {
         break;
       }
       case "eth_sendTransaction":
+      case "zeni_createSplit":
+      case "zeni_openSplit":
       case "zeni_sendQor":
       case "personal_sign": {
         const active = this.getActiveAccount();
@@ -428,10 +431,10 @@ class BackgroundController {
           port.postMessage({ clientReqId, error: { code: 4100, message: "Unlock Zeni and connect this website before signing." } });
           return;
         }
-        let intent: DappIntent;
+        let intent: DappIntent | SplitIntent;
         try {
           if (JSON.stringify(payload.params)?.length > MAX_DAPP_REQUEST_BYTES) throw new Error("Request parameters are too large.");
-          intent = validateDappRequest(payload.method, payload.params, active.classicalAddress);
+          intent = ["zeni_createSplit", "zeni_openSplit"].includes(payload.method) ? validateSplit(payload.method, payload.params) : validateDappRequest(payload.method, payload.params, active.classicalAddress);
         } catch (error: any) {
           port.postMessage({ clientReqId, error: { code: -32602, message: error.message } });
           return;
@@ -454,7 +457,7 @@ class BackgroundController {
     clientReqId: number,
     origin: string,
     payload: { method: string; params?: any[] },
-    account?: string, intent?: DappIntent
+    account?: string, intent?: DappIntent | SplitIntent
   ) {
     this.expireApprovals();
     if (this.vaultMutationInProgress || this.approvalInProgress || this.pendingRequests.size >= 5 || Array.from(this.pendingRequests.values()).some((r) => r.origin === origin)) {
@@ -796,8 +799,13 @@ class BackgroundController {
           try {
             assertCurrent();
             this.resetAutoLock();
-            let result: string;
-            if (pending.intent.kind === "message") {
+            let result: unknown;
+            if (pending.intent.kind === "createSplit") {
+              result = await createSplit(active!, pending.intent.draft, assertCurrent);
+            } else if (pending.intent.kind === "openSplit") {
+              result = await openSplit(active!, pending.intent.link);
+              assertCurrent();
+            } else if (pending.intent.kind === "message") {
               result = await new ethers.Wallet(active!.classicalPrivateKey).signMessage(ethers.getBytes(pending.intent.hex));
               assertCurrent();
             } else if (pending.intent.kind === "evm") {
@@ -863,7 +871,8 @@ class BackgroundController {
         const active = this.getActiveAccount();
         if (!active) throw new Error("Wallet is locked");
         if (this.transferInProgress) throw new Error("A transfer is already in progress.");
-        const quote = await new QorTransferClient(this.client.provider).prepare(active, message.to, message.amount);
+        const inbox = typeof __ZENI_NOTE_INBOX__ === "string" && __ZENI_NOTE_INBOX__ ? __ZENI_NOTE_INBOX__ : undefined;
+        const quote = await new QorTransferClient(this.client.provider).prepare(active, message.to, message.amount, message.note, inbox);
         if (this.getActiveAccount() !== active) throw new Error("Wallet locked or account changed. Review again.");
         this.transferQuotes.clear();
         this.transferQuotes.set(quote.id, quote);
@@ -1015,6 +1024,58 @@ class BackgroundController {
         } finally { this.transferInProgress = false; }
       }
 
+      case "REVIEW_KEM":
+      case "REGISTER_KEM": {
+        const active = this.getActiveAccount();
+        if (!active || this.vaultMutationInProgress || this.transferInProgress || this.approvalInProgress) throw new Error("Unlock the wallet and wait for any current transaction.");
+        const client = new QorTransferClient(this.client.provider);
+        const generation = this.vaultGeneration;
+        const check = () => { if (this.getActiveAccount() !== active || generation !== this.vaultGeneration) throw new Error("Account changed. Review again."); };
+        if (message.type === "REVIEW_KEM") {
+          const budget = await client.kemBudget(active);
+          check();
+          if (!budget) return { registered: true };
+          this.kemReview = { account: active, id: crypto.randomUUID(), expires: Date.now() + 120000, budget };
+          return { id: this.kemReview.id, expires: this.kemReview.expires, maxFee: budget.maxFee, bootstrap: budget.registrationRequired };
+        }
+        const review = this.kemReview;
+        this.kemReview = undefined;
+        if (!review || review.account !== active || review.id !== message.id || review.expires <= Date.now()) throw new Error("Review registration fees again.");
+        this.transferInProgress = true;
+        try {
+          await this.assertNoPendingNative(active);
+          const update = await client.registerKem(active, review.budget, check, async u => {
+            await this.writeActivity(history => [{ hash: u.hash, type: "SETUP", nativeChain: true, account: active.cosmosAddress, timestamp: Date.now(), status: u.status, gasCost: `${ethers.formatUnits(u.feeUqor, 6)} QOR`, error: u.error }, ...history.filter(i => i.hash !== u.hash)]);
+          });
+          return { hash: update.hash };
+        } finally { this.transferInProgress = false; }
+      }
+
+      case "OPEN_ACTIVITY_NOTE": {
+        const active = this.getActiveAccount();
+        const item = active && this.chainHistory.get(active.classicalAddress)?.items.find(i => i.hash === message.hash);
+        let note = item?.encryptedNote;
+        if (active && item?.noteFileRef) {
+          const ref = item.noteFileRef;
+          const stored = message.packet === undefined ? await chrome.storage.local.get("activityHistory") : undefined;
+          const packet = message.packet ?? stored?.activityHistory?.find((i: AccountActivity) => i.hash === item.hash && i.account === active.cosmosAddress)?.importedNoteFile ?? (ref.relay ? await retrievePacket(ref.digest) : undefined);
+          if (typeof packet !== "string" || packet.length > 16000 || ethers.sha256(ethers.toUtf8Bytes(packet)) !== ref.digest) throw new Error("This file does not match this payment. Ask the sender for its encrypted note file.");
+          note = { ...ref, packet };
+        }
+        if (!active || !note) throw new Error("No note for this account.");
+        const text = await openNote(active, note.packet, note.sender, "transfer", note.units);
+        if (active !== this.getActiveAccount()) throw new Error("Wallet changed.");
+        if (item?.noteFileRef && message.packet !== undefined) {
+          await this.writeActivity(history => {
+            const matches = (i: AccountActivity) => i.hash === item.hash && i.account === active.cosmosAddress;
+            const previous = history.find(matches);
+            return [{ ...(previous ?? item), importedNoteFile: note!.packet }, ...history.filter(i => !matches(i))];
+          });
+          if (active !== this.getActiveAccount()) throw new Error("Wallet changed.");
+        }
+        return text;
+      }
+
       case "GET_ACCOUNT_ACTIVITY": {
         const active = this.getActiveAccount();
         if (!active) return { items: [], hasMore: false, updatedAt: null, error: null };
@@ -1094,109 +1155,6 @@ class BackgroundController {
           );
         } catch { /* malformed pqc material */ }
         return { ok: classicalOk && pqcOk, classicalOk, pqcOk, recovered };
-      }
-
-      case "LIST_SESSIONS": {
-        const active = this.getActiveAccount();
-        let address = active?.cosmosAddress;
-        if (!address) address = (await chrome.storage.local.get("cosmosAddress")).cosmosAddress;
-        if (!address) return { sessions: [], config: null, address: null };
-        const client = new SessionClient(this.client.provider);
-        const [sessions, config] = await Promise.all([
-          client.listSessions(address),
-          client.sessionConfig().catch(() => null),
-        ]);
-        return { sessions, config, address };
-      }
-
-      case "CREATE_SESSION": {
-        const active = this.getActiveAccount();
-        if (!active) throw new Error("Unlock Zeni to create a session.");
-        if (this.transferInProgress) throw new Error("A transaction is already in progress.");
-        const label = typeof message.label === "string" ? message.label.trim() : "";
-        const expiryUnix = Number(message.expiryUnix);
-        if (!Number.isFinite(expiryUnix)) throw new Error("Pick when the session expires.");
-        const rule = {
-          perTxLimit: String(message.perTxLimit ?? "0"),
-          dailyLimit: String(message.dailyLimit ?? "0"),
-          allowedDenoms: Array.isArray(message.allowedDenoms) && message.allowedDenoms.length
-            ? message.allowedDenoms.map(String) : ["uqor"],
-          allowedEvmCalls: Array.isArray(message.allowedEvmCalls)
-            ? message.allowedEvmCalls.map(String).filter((s: string) => s.trim()).map((s: string) => s.trim().toLowerCase())
-            : [],
-        };
-        const permissions = rule.allowedEvmCalls.length ? (["send", "evm"] as const).slice() : (["send"] as const).slice();
-        // The wallet generates the agent key unless the agent supplied its own
-        // public key plus a link proof (pubkeyHex + possessionProofHex).
-        let pubkey: Uint8Array;
-        let possessionProof: Uint8Array;
-        let sessionPrivateKey: string | undefined;
-        if (typeof message.pubkeyHex === "string" && typeof message.possessionProofHex === "string") {
-          pubkey = hexToBytes(message.pubkeyHex);
-          possessionProof = hexToBytes(message.possessionProofHex);
-        } else {
-          const w = ethers.Wallet.createRandom();
-          pubkey = ethers.getBytes(ethers.SigningKey.computePublicKey(w.privateKey, true));
-          possessionProof = signAuthenticatorLinkSecp256k1({
-            chainId: QORECHAIN_CONFIG.cosmosChainId, account: active.cosmosAddress, privateKey: w.privateKey,
-          }).possessionProof;
-          sessionPrivateKey = w.privateKey;
-        }
-        const client = new SessionClient(this.client.provider);
-        const budget = await client.sessionFeeBudget();
-        this.transferInProgress = true;
-        this.resetAutoLock();
-        try {
-          await this.assertNoPendingNative(active);
-          const assertActive = () => {
-            if (this.getActiveAccount() !== active) throw new Error("Wallet locked or account changed. Review the session again.");
-          };
-          await client.ensureSessionReady(active, budget, assertActive, async (u) => {
-            await this.writeActivity((history) => [{
-              hash: u.hash, type: "SETUP", nativeChain: true, account: active.cosmosAddress,
-              timestamp: history.find((i) => i.hash === u.hash)?.timestamp || Date.now(),
-              status: u.status, gasCost: `${ethers.formatUnits(u.feeUqor, 6)} QOR`, error: u.error,
-            }, ...history.filter((i) => i.hash !== u.hash)]);
-          });
-          const update = await client.linkSession(active, {
-            pubkey, possessionProof, scheme: "secp256k1", label,
-            expiryUnix, permissions: [...permissions], rule,
-          }, budget, assertActive, async (u) => {
-            await this.writeActivity((history) => [{
-              hash: u.hash, type: "SESSION", nativeChain: true, account: active.cosmosAddress,
-              timestamp: history.find((i) => i.hash === u.hash)?.timestamp || Date.now(),
-              status: u.status, gasCost: `${ethers.formatUnits(u.feeUqor, 6)} QOR`, error: u.error,
-              sessionAction: "link", sessionLabel: label,
-            }, ...history.filter((i) => i.hash !== u.hash)]);
-          });
-          return { hash: update.hash, pubkeyHex: bytesToHex(pubkey), sessionPrivateKey };
-        } finally { this.transferInProgress = false; }
-      }
-
-      case "REVOKE_SESSION": {
-        const active = this.getActiveAccount();
-        if (!active) throw new Error("Unlock Zeni to revoke a session.");
-        if (this.transferInProgress) throw new Error("A transaction is already in progress.");
-        const pubkeyHex = typeof message.pubkeyHex === "string" ? message.pubkeyHex : "";
-        if (!/^[0-9a-fA-F]{40,66}$/.test(pubkeyHex)) throw new Error("Invalid session key.");
-        const client = new SessionClient(this.client.provider);
-        const budget = await client.sessionFeeBudget();
-        this.transferInProgress = true;
-        this.resetAutoLock();
-        try {
-          await this.assertNoPendingNative(active);
-          const update = await client.revokeSession(active, { scheme: "secp256k1", pubkeyHex }, budget, () => {
-            if (this.getActiveAccount() !== active) throw new Error("Wallet locked or account changed. Review the revocation again.");
-          }, async (u) => {
-            await this.writeActivity((history) => [{
-              hash: u.hash, type: "SESSION", nativeChain: true, account: active.cosmosAddress,
-              timestamp: history.find((i) => i.hash === u.hash)?.timestamp || Date.now(),
-              status: u.status, gasCost: `${ethers.formatUnits(u.feeUqor, 6)} QOR`, error: u.error,
-              sessionAction: "revoke", sessionLabel: message.label,
-            }, ...history.filter((i) => i.hash !== u.hash)]);
-          });
-          return { hash: update.hash };
-        } finally { this.transferInProgress = false; }
       }
 
       default:

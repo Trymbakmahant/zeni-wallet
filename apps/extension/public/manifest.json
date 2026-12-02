@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Zeni \u2014 Self-Custody Wallet for QoreChain",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "Manage testnet assets, swap tokens, and connect to apps on QoreChain Diana Testnet. Your wallet keys stay on your device.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -54,10 +54,11 @@
   ],
   "host_permissions": [
     "https://api-testnet.qore.host/*",
-    "https://evm-testnet.qore.host/*"
+    "https://evm-testnet.qore.host/*",
+    "https://zeni-wallet.onrender.com/*"
   ],
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://evm-testnet.qore.host https://api-testnet.qore.host"
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://evm-testnet.qore.host https://api-testnet.qore.host https://zeni-wallet.onrender.com"
   },
   "minimum_chrome_version": "124"
 }

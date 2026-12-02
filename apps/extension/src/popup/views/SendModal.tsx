@@ -3,12 +3,14 @@ import { X, Send, Fuel, ShieldCheck, CheckCircle2, AlertCircle, ChevronDown, Che
 import { useWallet } from "../context/WalletContext";
 import { CryptoIcon } from "../components/CryptoIcon";
 import { type QorTransferQuote } from "@zeni/core";
+import { formatUnits } from "ethers";
 import { TransactionExplorerLink } from "../components/TransactionExplorerLink";
 
 export const SendModal: React.FC = () => {
   const { openModal, tokens, sendTokens } = useWallet();
   const [recipient, setRecipient] = useState("");
   const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
   const [selectedToken, setSelectedToken] = useState("QOR");
   const [showTokenSelect, setShowTokenSelect] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -42,7 +44,7 @@ export const SendModal: React.FC = () => {
     try {
       if (selectedToken === "QOR" && !quote) {
         const reviewed = await new Promise<QorTransferQuote>((resolve, reject) => {
-          chrome.runtime.sendMessage({ type: "PREPARE_QOR_TRANSFER", to: recipient.trim(), amount }, (response) => {
+          chrome.runtime.sendMessage({ type: "PREPARE_QOR_TRANSFER", to: recipient.trim(), amount, note }, (response) => {
             if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
             if (!response?.success) return reject(new Error(response?.error || "Could not prepare transfer"));
             resolve(response.data);
@@ -152,6 +154,7 @@ export const SendModal: React.FC = () => {
             </div>
 
             <div className="pt-2 w-full flex flex-col gap-2">
+              {quote?.note && <p className="text-xs text-zinc-300">The recipient can open the encrypted note in Activity once the payment is indexed.</p>}
               <TransactionExplorerLink hash={txHash} className="w-full py-2.5 rounded-xl bg-[#18181C] border border-[#2E2E34] text-xs font-medium flex items-center justify-center gap-1.5" />
 
               <button
@@ -223,6 +226,7 @@ export const SendModal: React.FC = () => {
                     type="button"
                     disabled={isSubmitting || !!quote}
                     onClick={async () => {
+                      if (note) { setError("Enter an exact amount for a confidential transfer."); return; }
                       if (selectedToken !== "QOR") { setAmount(activeToken.balance); return; }
                       if (!recipient.trim()) { setError("Enter the recipient before calculating the maximum."); return; }
                       setIsSubmitting(true);
@@ -266,6 +270,11 @@ export const SendModal: React.FC = () => {
               </div>
             </div>
 
+            <label className="block text-xs text-zinc-300">🔒 Confidential note (optional)
+              <textarea disabled={isSubmitting || !!quote} value={note} onChange={e => setNote(e.target.value)} maxLength={1024}
+                placeholder="Encrypted for the recipient. Amount and addresses stay public."
+                className="mt-1 w-full rounded-xl p-3 bg-black border border-[#222226]" />
+            </label>
             {/* Network Gas Fee */}
             <div className="p-3 rounded-xl bg-[#141418] border border-[#222226] flex items-center justify-between text-xs text-zinc-300">
               <div className="flex items-center gap-2 text-zinc-400">
@@ -283,6 +292,7 @@ export const SendModal: React.FC = () => {
                 <p>The transfer itself is signed with your classical and post-quantum keys. Native recipient: <span className="break-all">{quote.nativeTo}</span></p>
                 {quote.registrationRequired && <p>First-time setup registers your post-quantum key using your classical key and proof of possession; the transfer is hybrid signed.</p>}
                 <p>Setup fees are included above and remain charged if a later step fails. Actual fees are calculated before signing.</p>
+                {quote.note && <p>{quote.note.inbox ? `Includes ${formatUnits(quote.note.dataFeeUqor, 6)} QOR to publish the ciphertext on-chain.` : "After approval, Zeni stores the encrypted packet on its relay and checks delivery before sending QOR. Only the fingerprint goes on-chain. The recipient opens the note in Activity."}</p>}
                 <button type="button" disabled={isSubmitting} onClick={() => setQuote(null)} className="text-[#E06341]">Edit transfer</button>
               </div>
             )}

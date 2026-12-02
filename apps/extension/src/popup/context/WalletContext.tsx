@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from "react";
+import type { SplitIntent } from "@zeni/core";
 import { QORECHAIN_CONFIG, isValidMnemonic, generateNewMnemonic, type AmmQuote, type AmmMarket, type AmmMarketHistory, type SwapResult, type DappIntent, type AccountActivity } from "@zeni/core";
 
 export interface TokenItem {
@@ -18,7 +19,7 @@ export interface PendingApproval {
   favIconUrl?: string;
   payload: { method: string; params?: any[] };
   account?: string;
-  intent?: DappIntent;
+  intent?: DappIntent | SplitIntent;
   createdAt: number;
 }
 

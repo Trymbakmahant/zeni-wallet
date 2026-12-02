@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Globe, Check, X, LoaderCircle } from "lucide-react";
 import type { QorTransferQuote, EvmQuote } from "@zeni/core";
+import { splitShares } from "@zeni/core";
 import { EvmReview } from "./EvmReview";
 import { useWallet, type PendingApproval } from "../context/WalletContext";
 
@@ -63,10 +64,12 @@ function ApprovalReview({ current }: { current: PendingApproval }) {
         <span className="text-xs font-mono text-[#E06341] break-all">{current.origin}</span>
         </div>
       </div>
-      <h3 className={isEvm ? "font-semibold mt-3 mb-1" : "font-semibold my-4"}>{isConnect ? "Connect account" : intent?.kind === "message" ? "Sign message" : intent?.kind === "evm" ? (intent.to ? "Review contract transaction" : "Review contract deployment") : "Review QOR transfer"}</h3>
+      <h3 className={isEvm ? "font-semibold mt-3 mb-1" : "font-semibold my-4"}>{isConnect ? "Connect account" : intent?.kind === "createSplit" ? "Sign encrypted payment requests" : intent?.kind === "openSplit" ? "Share a decrypted receipt?" : intent?.kind === "message" ? "Sign message" : intent?.kind === "evm" ? (intent.to ? "Review contract transaction" : "Review contract deployment") : "Review QOR transfer"}</h3>
       <p className={isEvm ? "text-[11px] text-zinc-400 mb-2" : "text-xs text-zinc-400 mb-3"}>QoreChain Diana testnet · Chain 9800</p>
       <div className={isEvm ? "text-[11px] space-y-1" : detailClass}><span className="text-zinc-400">Account</span><p className="font-mono break-all">{current.account || activeAddress}</p></div>
       {isConnect && <p className="text-xs text-zinc-400 mt-3">This website can see your account address and request signatures, transfers, or contract transactions. Each request needs your approval.</p>}
+      {intent?.kind === "createSplit" && <div className={detailClass}><strong>{intent.draft.title}</strong><p className="whitespace-pre-wrap">{intent.draft.breakdown}</p><p>Total: {intent.draft.total} QOR. No funds will move.</p>{splitShares(intent.draft).map(s => <p key={s.payer} className="break-all">{s.payer}: {s.amount} QOR</p>)}</div>}
+      {intent?.kind === "openSplit" && <div className={detailClass}><p>Allow {current.origin} to read this receipt if its signature verifies? This does not authorize payment.</p><p className="break-all">Claimed owner: {intent.link.recipient}</p><p>Requested: {intent.link.amount} QOR</p></div>}
       {intent?.kind === "message" && <div className="mt-3 space-y-3"><p className="text-xs text-zinc-400">Sign only if you understand and trust the complete message below. Signing a message costs no network fee.</p><pre dir="auto" className={`${detailClass} whitespace-pre-wrap break-words font-mono`}>{intent.text}</pre></div>}
       {intent?.kind === "transfer" && <div className="mt-3 space-y-3">
         <div className={detailClass}><span className="text-zinc-400">Recipient</span><p className="font-mono break-all">{intent.to}</p><span className="text-zinc-400 block pt-2">Amount</span><p className="font-semibold">{intent.amount} QOR</p></div>
