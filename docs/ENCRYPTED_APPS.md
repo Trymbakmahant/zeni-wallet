@@ -1,17 +1,19 @@
 # Encrypted apps on Diana
 
-Use the unpacked extension built by `pnpm zip:ext` and run `pnpm dev:web`.
-Use two separate Chrome profiles with funded test accounts. No private key or
-mnemonic belongs in the web app. This flow is not supported by the iOS wallet.
+Use the [packaged Chrome extension](../README.md#chrome-extension-qor-transfers)
+or the [native iOS build](../apps/ios/README.md) with two funded Diana test
+accounts. Two separate Chrome profiles also work. Only the optional web flow
+below requires the extension; never enter wallet secrets in the web app.
 
 ## Two-wallet Split demo (no rollup required)
 
-For an extension-only demo, open **Home > Split bill** (or **Apps > Zeni Split**).
-Enter the bill and paying addresses, review each share, then sign and copy each
-participant's link. Extension-created links are self-contained unless you opt into
-short relay links. In the participant wallet, choose **Open a request**, paste the
-link, open the verified receipt, review the native fee and choose **Authorize & settle**.
-There is no need to visit a website. The same links also work with the web flow below.
+In either wallet, open **Home → Split bill**, enter the bill and add friends by
+address or Zeni ID. Your share is included automatically. Review the shares,
+then send the requests. When inbox delivery is available, the recipient can
+open their receipt from **Split history**. Alternatively, select **Only create
+shareable links** under **Receipt options** and paste the participant's link in
+**Open request**. Read the receipt before reviewing the fee and authorizing
+settlement. Neither creating nor opening a request sends QOR.
 
 1. In both wallets, open **Receive**. Under **Private payment notes**, review
    the maximum fee and choose **Confirm & enable private notes**. If you see

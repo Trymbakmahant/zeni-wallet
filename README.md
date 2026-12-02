@@ -2,28 +2,37 @@
 
 [![Built on QoreChain](https://build.qorechain.io/badge/zeni-wallet.svg)](https://build.qorechain.io/p/zeni-wallet)
 
-**Post-quantum keys. One familiar wallet.**
+**Public payment. Private note.**
 
-Zeni is a self-custody wallet for **QoreChain Diana testnet**. It brings classical and post-quantum keys together, hybrid-signs native transfers, and handles PQ authorization setup for EVM contract calls. Available as a Chrome extension, with a native iOS app and SDKs for connecting websites.
+Send 12 QOR with a note for dinner. Anyone can see the transfer; only the recipient's wallet can open the note. Zeni is a self-custody **iPhone and Chrome wallet for QoreChain Diana testnet**. Friends can pay a `.zeni` name or split a bill without publishing the receipt text.
 
 [Website](https://zeni-wallet.vercel.app) · [Chrome Web Store](https://chromewebstore.google.com/detail/zeni-wallet-%E2%80%94-qorechain-t/aobipbcjmngbpdhocfdgbcpgfdphlikc) · [Developer docs](https://zeni-wallet.vercel.app/docs) · [Vault demo](https://zeni-wallet.vercel.app/vault) · [QoreChain project](https://build.qorechain.io/p/zeni-wallet)
 
-![Zeni Wallet: post-quantum keys, hybrid-signed native transfers, and built-in PQ authorization for contract calls.](apps/web/public/social/zeni-wallet-og-v1.png)
+## Judge's quick start
 
-## Why Zeni?
+**No install or funds needed:** [Open the feature walkthrough](https://zeni-wallet.vercel.app/presentation#explorer). Use **→** to switch from the explorer's public view to the recipient's private view of the same example. These slides are illustrative, not live transactions. For real on-chain evidence, [inspect a successful Zeni ID claim](https://explore.qore.network/tx/CD7356611774E02B02928B90F6082CD93823F30AFAAA9A6D2CD59A8E30B0939F) on **Testnet**.
 
-Zeni puts QoreChain's native signing and authorization flows inside the wallet. Users can review a request, authorize the setup, and send the transaction without moving between separate tools.
+**Try the encrypted payment yourself:** Use the [v0.1.9 extension](apps/web/public/downloads/zeni-wallet-extension-0.1.9.zip) or the [iOS build](apps/ios/README.md), two different test accounts, and [faucet QOR](https://dashboard.qorechain.io/faucet) for the payment and setup fees.
 
-| Capability | What Zeni provides |
-| --- | --- |
-| Two keys, one wallet | Classical `secp256k1` and post-quantum `ML-DSA-87` keys, with PQ key registration when needed. |
-| Native bank transfers | Send QOR, fUSD, fETH or fBTC from the spendable Diana bank balance with hybrid signatures and optional private notes. Fees are always in QOR. |
-| Encrypted apps | [Zeni Split and confidential payment notes](docs/ENCRYPTED_APPS.md) encrypt expense details to registered ML-KEM-1024 recipients. |
-| Wallet names | [Zeni ID](docs/ZENI_ID.md) lets configured Diana builds mint `.zeni` NFTs and select a recipient by name in Send or Split. |
-| Native swaps | Reviewed quotes, price impact, and an enforced minimum output through Diana's native AMM. |
-| Contract calls and deployment | Extension v0.1.4 handles PQ authorization setup, transaction review, signing, and broadcasting. |
-| Local custody | The extension encrypts its local vault with AES-256-GCM and 600,000 PBKDF2-SHA256 iterations. The iOS app uses biometric-protected Keychain storage. |
-| App integration | Direct browser-extension discovery plus encrypted QR pairing with the iOS wallet through Zeni Connect. |
+1. **Recipient → Receive → Private payment notes.** Check setup. If a key is needed, review the maximum fee and confirm registration. When ready, copy the recipient's `qor1…` address.
+2. **Sender → Send.** Enter that address, an amount, and a private note. Review and authorize. After confirmation, open **Activity → View on Explorer**. The amount and addresses are public; the transaction memo contains `zeni:note:relay1:<digest>`, not your text.
+3. **Recipient → Activity → incoming payment.** Open the sealed note. Compare the message in the wallet with the memo on the explorer. If the memo isn't displayed, inspect `tx.body.memo` at `https://api-testnet.qore.host/cosmos/tx/v1beta1/txs/<NATIVE_TX_HASH>`.
+
+![Two views of a 12 QOR payment: the explorer shows the transfer; the recipient's wallet opens the dinner note.](output/branding/zeni-encrypted-apps-cover.png)
+
+### Feature map: where to look
+
+| Feature | Where to try it | Implementation / evidence |
+| --- | --- | --- |
+| Encrypted payment notes | **Receive → Private payment notes; Send → private note; Activity → incoming payment.** ML-KEM-1024 establishes the secret, AES-256-GCM encrypts the text, and ML-DSA-87 authenticates the envelope. The wallet verifies relay readback before broadcasting. | [Encryption and signature checks](packages/core/src/crypto/notes.ts) · [Payment and memo binding](packages/core/src/rpc/qor-transfer.ts) · [Receipt tests](packages/core/test/notes.test.mjs) |
+| Zeni Split | **Home → Split bill.** Enter 30 QOR and add two friends by address or Zeni ID. Review three 10 QOR shares, including yours. Only the two friends get requests. Open from **Split history**, or use **Open request** with the encrypted link. Opening is not payment. | [Share calculation and receipts](packages/core/src/account/split.ts) · [Authenticated history](packages/core/src/rpc/split-history.ts) · [Relay setup and availability](apps/relay/README.md) |
+| Zeni ID | **Home → Claim your Zeni ID** on an account without one. After confirmation, use the name in **Send** or **Split bill** and check the resolved address. | [Diana deployment and signing protocol](docs/ZENI_ID.md) · [Contract](packages/contracts/src/ZeniID.sol): `registeredKey` reads `0x0a02`; `verify` checks ML-DSA-87 at `0x0a01`. |
+| Native transfers and hybrid signing | **Home → Send.** Choose QOR, fUSD, fETH, or fBTC. Review the recipient, amount, and maximum fee in QOR. | [Transfers](packages/core/src/rpc/qor-transfer.ts) · [SDK signing and key registration](packages/core/src/rpc/native-transaction.ts) |
+| Native AMM swaps | **Home → Swap.** Inspect the quote and minimum output before signing. | [AMM implementation](packages/core/src/rpc/amm.ts) · [Quote and execution tests](packages/core/test/amm.test.mjs) |
+| EVM authorization windows | **Chrome → [Vault Lab](https://zeni-wallet.vercel.app/vault).** Connect and review a contract call; the wallet handles the scoped authorization window. | [EVM transaction client](packages/core/src/rpc/evm-transaction.ts) · [Which signature protects which step](docs/CONTRACT_TRANSACTIONS.md) |
+| App connections | **[Developer playground](https://zeni-wallet.vercel.app/docs)** for browser discovery and the QoreX/RainbowKit picker; **Zeni Connect** for iPhone QR pairing. The picker is a web integration, not the `.zeni` name service. | [Working wallet picker](apps/web/src/docs/WalletPicker.tsx) · [Connect protocol](docs/ZENI_CONNECT.md) |
+
+**What this does not claim:** the transfer itself is not anonymous. Split history needs the configured relay and database; self-contained Split links don't need the history service. ERC-4337 contracts in this repo are experimental, not a shipped spending-rules or Cross-VM feature.
 
 ### What is post-quantum signed?
 
@@ -44,11 +53,11 @@ MetaMask can also transact on QoreChain when the required PQ authorization is ar
 3. Get testnet QOR from the [official Diana faucet](https://dashboard.qorechain.io/faucet).
 4. Send QOR, swap supported testnet assets, or connect to an app.
 
-The repository's packaged extension is **v0.1.8**. Store updates are released separately. Open **Home → Split bill** to create an encrypted request or pay your share inside the wallet.
+The repository's packaged extension is **v0.1.9**. Store updates are released separately. Open **Home → Split bill** to create an encrypted request or pay your share inside the wallet.
 
 ### Chrome extension QOR transfers
 
-For manual installation, extract the [v0.1.8 ZIP](apps/web/public/downloads/zeni-wallet-extension-0.1.8.zip), open `chrome://extensions`, enable **Developer mode**, and select the extracted folder with **Load unpacked**. Chrome does not load the ZIP directly. Use Chrome 124 or newer.
+For manual installation, extract the [v0.1.9 ZIP](apps/web/public/downloads/zeni-wallet-extension-0.1.9.zip), open `chrome://extensions`, enable **Developer mode**, and select the extracted folder with **Load unpacked**. Chrome does not load the ZIP directly. Use Chrome 124 or newer.
 
 To build from source instead, run these commands from the repository root after installing dependencies:
 
