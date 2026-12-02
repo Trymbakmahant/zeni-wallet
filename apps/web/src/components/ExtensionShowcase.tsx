@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Button } from '@ui-sdk/react/button';
-import { ArrowDownLeft, ArrowDownUp, ArrowUpRight, Check, ChevronDown, Clock3, Globe, Layers3, Settings2, ShieldCheck, Wallet, X } from 'lucide-react';
+import { ArrowDownLeft, ArrowDownUp, ArrowUpRight, BatteryFull, Check, ChevronDown, Clock3, Globe, Layers3, LockKeyhole, Mail, Receipt, Settings2, ShieldCheck, Signal, Wallet, Wifi, X } from 'lucide-react';
 import './extension-showcase.css';
 
 type Decision = 'approved' | 'rejected' | null;
@@ -11,7 +11,7 @@ function Token({ symbol }: { symbol: string }) {
 
 function Screen({ title, active, children }: { title: string; active: 'wallet' | 'activity'; children: ReactNode }) {
   return <div className="showcase-screen">
-    <div className="showcase-window-bar"><span className="showcase-window-dots" aria-hidden="true"><i /><i /><i /></span><span>ZENI EXTENSION</span><span>PREVIEW</span></div>
+    <div className="showcase-status-bar" aria-hidden="true"><b>9:41</b><span className="showcase-island" /><span className="showcase-radios"><Signal size={12} /><Wifi size={12} /><BatteryFull size={16} /></span></div>
     <div className="showcase-app-bar"><span className="showcase-zeni-mark" aria-hidden="true">Z</span><strong>{title}</strong><span className="showcase-network"><i />DIANA</span></div>
     <div className="showcase-screen-content">{children}</div>
     <div className="showcase-app-nav" aria-hidden="true"><span className={active === 'wallet' ? 'is-active' : ''}><Wallet size={13} />Wallet</span><span className={active === 'activity' ? 'is-active' : ''}><Clock3 size={13} />Activity</span><span><Settings2 size={13} />Settings</span></div>
@@ -69,16 +69,74 @@ function ActivityScreen({ decision }: { decision: Decision }) {
   </Screen>;
 }
 
+function SplitScreen() {
+  const [review, setReview] = useState(false);
+  return <Screen title="Zeni Split" active="wallet">
+    <div className="tour-receipt"><Receipt size={19} /><small>DINNER RECEIPT / 003</small><strong>Friday dinner</strong><p>Shared plates + tip</p><hr /><p>Bill total <b>36 QOR</b></p></div>
+    <div className="showcase-swap-summary"><p><span>Paying participants</span><strong>3 wallets</strong></p><p><span>Each share</span><strong>12 QOR</strong></p></div>
+    <Button className="showcase-primary" onClick={() => setReview(v => !v)}>{review ? 'Back to bill' : 'Preview a participant’s receipt'}<Receipt size={14} /></Button>
+    <p className="showcase-status" role="status">{review ? 'Mira’s sample receipt: 12 QOR for Friday dinner. Opening a request does not pay it.' : 'Each participant gets a separately encrypted receipt.'}</p>
+  </Screen>;
+}
+
+function EnvelopeScreen() {
+  const [open, setOpen] = useState(false);
+  return <Screen title="Private payment note" active="activity">
+    <div className="showcase-activity-heading"><strong>Received payment</strong><span>Confirmed</span></div>
+    <div className="showcase-balance"><strong>+12 <small>QOR</small></strong></div>
+    <div className="tour-envelope"><Mail size={30} /><small>{open ? 'RECIPIENT VIEW' : 'PUBLIC VIEW'}</small><p>{open ? 'My share of Friday dinner. Thanks, Mira!' : 'Encrypted note attached'}</p></div>
+    <Button className="showcase-primary" aria-expanded={open} onClick={() => setOpen(v => !v)}><LockKeyhole size={13} />{open ? 'Seal sample envelope' : 'Open sample envelope'}</Button>
+    <p className="showcase-status" role="status">{open ? 'In the wallet, only the recipient can decrypt this text.' : 'The amount and addresses are public. The note is not.'}</p>
+  </Screen>;
+}
+
+const chapters = [
+  ['assets', 'Dashboard', 'Every asset.', 'One home.', 'Your tokens and balances, together.'],
+  ['swap', 'Swap', 'Your tokens.', 'Your terms.', 'Review the quote. Set your minimum.'],
+  ['approve', 'Approval', 'Your call.', 'Every time.', 'Every request needs your approval.'],
+  ['activity', 'Activity', 'Every move.', 'In the open.', 'Follow what happened after you signed.'],
+  ['split', 'Zeni Split', 'One bill.', 'Three shares.', 'Give each friend a private receipt and a request for their share.'],
+  ['envelope', 'Encrypted envelope', 'Public payment.', 'Private words.', 'Send context with a payment without putting the note itself on the explorer.'],
+] as const;
+
 export function ExtensionShowcase() {
   const [decision, setDecision] = useState<Decision>(null);
+  const [active, setActive] = useState(0);
+  const deck = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const markers = deck.current?.querySelectorAll<HTMLElement>('.tour-marker');
+    if (!markers?.length) return;
+    let frame = 0;
+    const measure = () => {
+      const line = Math.min(230, window.innerHeight * .33);
+      let index = 0;
+      markers.forEach((el, i) => { if (el.getBoundingClientRect().top <= line) index = i; });
+      setActive(index); frame = 0;
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
+    measure();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('scroll', schedule); window.removeEventListener('resize', schedule); };
+  }, []);
+  const screens = [<DashboardScreen />, <SwapScreen />, <ApprovalScreen decision={decision} onDecision={setDecision} />, <ActivityScreen decision={decision} />, <SplitScreen />, <EnvelopeScreen />];
   return <section id="extension-preview-section" className="extension-showcase" aria-labelledby="extension-showcase-title">
     <div className="extension-showcase-inner">
-      <header className="extension-showcase-heading"><div><span className="eyebrow">A closer look</span><h2 id="extension-showcase-title">Your wallet.<br />Every step in view.</h2></div><p>From your first token to your latest transaction. Explore four views of Zeni, with sample data and no real transactions.</p></header>
-      <div className="extension-story-grid">
-        <article className="extension-story-card story-assets"><header><span>01 / DASHBOARD</span><h3>Every asset.<br />One home.</h3></header><DashboardScreen /><p className="extension-story-caption">Your tokens and balances, together.</p></article>
-        <article className="extension-story-card story-swap"><header><span>02 / SWAP</span><h3>Your tokens.<br />Your terms.</h3></header><SwapScreen /><p className="extension-story-caption">Review the quote. Set your minimum.</p></article>
-        <article className="extension-story-card story-approve"><header><span>03 / APPROVAL</span><h3>Your call.<br />Every time.</h3></header><ApprovalScreen decision={decision} onDecision={setDecision} /><p className="extension-story-caption">Every request needs your approval.</p></article>
-        <article className="extension-story-card story-activity"><header><span>04 / ACTIVITY</span><h3>Every move.<br />In the open.</h3></header><ActivityScreen decision={decision} /><p className="extension-story-caption">Follow what happened after you signed.</p></article>
+      <header className="extension-showcase-heading"><div><span className="eyebrow">A closer look</span><h2 id="extension-showcase-title">Your wallet.<br />Every step in view.</h2></div><p>Scroll through six wallet views, or jump to a feature. Try the previews with sample data. Nothing is signed or sent.</p></header>
+      <div className="tour-layout">
+        <nav className="tour-index" aria-label="Wallet preview chapters">
+          <span className="tour-counter">FIELD GUIDE <b>{String(active + 1).padStart(2,'0')} / 06</b></span>
+          {chapters.map(([id,label], i) => <a key={id} href={`#tour-${id}`} aria-current={i === active ? 'step' : undefined}><small>0{i + 1}</small>{label}</a>)}
+        </nav>
+        <div className="tour-stack" ref={deck}>
+          {chapters.map(([id,label,first,second,caption], i) => <Fragment key={id}>
+            <div className="tour-marker" id={`tour-${id}`} />
+            <article className={`extension-story-card tour-card story-${id}`} style={{ '--order': i } as CSSProperties} aria-label={label}>
+              <header><span>0{i+1} / {label.toUpperCase()}</span><h3>{first}<br /> {second}</h3><p className="extension-story-caption">{caption}</p></header>
+              {screens[i]}
+            </article>
+          </Fragment>)}
+        </div>
       </div>
       <div className="extension-showcase-footer"><span><i />Interactive previews · Diana testnet · Sample balances and fees</span><a href="/vault">Try a real testnet transaction <ArrowUpRight size={15} aria-hidden="true" /></a></div>
     </div>

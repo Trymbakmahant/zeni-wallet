@@ -16,9 +16,10 @@
 .extension-story-caption { padding: 19px 10px 0; text-align: center; font-size: 14px; line-height: 1.5; color: #654e3f; }
 .story-approve .extension-story-caption { color: #482015; }
 .showcase-screen { min-width: 0; overflow: hidden; border-radius: 18px; padding: 0; background: #0d0d10; color: #f4f2f5; border: 3px solid #2b2626; box-shadow: 0 0 0 1px #ffffff75, 0 14px 20px #53230b26; display: flex; flex-direction: column; height: 600px; font-family: 'Figtree', sans-serif; }
-.showcase-window-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 10px 10px 8px; border-bottom: 1px solid #272427; font: 11px 'Geist Mono', monospace; letter-spacing: .7px; color: #a59aa0; background: #19161a; }
-.showcase-window-dots { display: flex; gap: 3px; }
-.showcase-window-dots i { display: block; width: 4px; height: 4px; background: #9b8880; border-radius: 50%; }
+.showcase-status-bar { position: relative; display: flex; align-items: center; justify-content: space-between; flex: none; height: 33px; padding: 3px 17px 0; font-size: 10px; color: #edeaec; }
+.showcase-island { position: absolute; top: 7px; left: 50%; transform: translateX(-50%); width: 65px; height: 18px; border-radius: 12px; background: #030303; box-shadow: inset 0 1px 2px #ffffff12; }
+.showcase-island::after { content: ''; position: absolute; right: 9px; top: 6px; width: 5px; height: 5px; border-radius: 50%; background: radial-gradient(at 35% 30%,#3c4659,#11151f 60%); }
+.showcase-radios { display: inline-flex; align-items: center; gap: 2px; }
 .showcase-app-bar { display: flex; align-items: center; gap: 6px; padding: 11px 11px 8px; }
 .showcase-app-bar > strong { font-size: 11px; font-weight: 600; }
 .showcase-zeni-mark { width: 21px; height: 21px; border-radius: 7px; display: grid; place-items: center; background: #e06341; color: #fff; font-weight: 600; font-size: 11px; }
@@ -116,3 +117,56 @@
   .extension-showcase-footer i { margin-top: 6px; }
 }
 @media (prefers-reduced-motion: reduce) { .showcase-primary, .showcase-secondary { transition: none; } }
+
+.tour-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, 220px); gap: clamp(24px, 4vw, 68px); align-items: start; }
+.tour-index { grid-column: 2; grid-row: 1; position: sticky; top: 145px; display: grid; }
+.tour-index a, .tour-counter { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #dacebd; padding: 13px 2px; }
+.tour-counter, .tour-index small, .tour-envelope small, .tour-receipt small { font: 11px 'Geist Mono', monospace; letter-spacing: .06em; }
+.tour-counter { justify-content: space-between; color: #6e5140; }
+.tour-index a { color: #68564b; font-weight: 550; }
+.tour-index a[aria-current], .tour-index a:hover { color: #99370e; }
+.tour-index a[aria-current]::after { content: ''; margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.tour-stack { grid-column: 1; grid-row: 1; min-width: 0; isolation: isolate; }
+.tour-marker { scroll-margin-top: 24px; }
+.tour-card { width: 100%; max-width: none; height: auto; min-height: 455px; margin: 0 0 20px; padding: clamp(20px, 3vw, 44px); display: grid; grid-template: auto / minmax(0, 1fr) minmax(240px, .9fr); align-items: center; gap: 20px; border: 1px solid #5c42372b; }
+.tour-card > header { padding: 0; }
+.tour-card h3 { font-size: clamp(32px, 4.3vw, 68px); letter-spacing: -.055em; line-height: .99; }
+.tour-card .extension-story-caption { max-width: 28ch; text-align: left; padding: 18px 0 0; }
+.tour-card .showcase-screen {
+  box-sizing: border-box; width: min(100%, 258px); height: auto; min-height: 0; aspect-ratio: 258 / 530;
+  align-self: center; margin: 0 auto; border: 5px solid #19191b; border-radius: 38px;
+  background: linear-gradient(155deg,#201d21,#0d0d10 35%);
+  box-shadow: 0 0 0 1px #aaa5a1, 0 0 0 2px #514c4a, 0 2px 0 3px #ffffff68, 0 18px 26px -12px #32170872;
+}
+.tour-card .showcase-screen::after { content: ''; flex: none; align-self: center; width: 76px; height: 3px; border-radius: 4px; background: #d6d1d2; margin: 5px 0 7px; }
+.tour-card .showcase-app-bar, .tour-card .showcase-app-nav { flex: none; }
+.tour-card .showcase-app-bar { padding: 9px 13px 12px; }
+.tour-card .showcase-screen-content { overflow-y: auto; padding: 0 13px 12px; scrollbar-width: thin; scrollbar-color: #645951 transparent; }
+.story-split { background: #cbdbc5; }
+.story-envelope { background: #eecea0; }
+.tour-receipt, .tour-envelope { display: grid; gap: 7px; margin: 10px 0; padding: 16px; }
+.tour-receipt { background: #f2eedf; color: #263329; border-bottom: 2px dashed #879581; }
+.tour-receipt small, .tour-envelope small { font-size: 9px; }
+.tour-receipt strong { font: 600 22px/1.15 Georgia, serif; }
+.tour-receipt p { display: flex; justify-content: space-between; font-size: 12px; }
+.tour-receipt hr { border: 0; border-top: 1px dashed #879581; margin: 3px 0; }
+.tour-envelope { place-items: center; min-height: 124px; text-align: center; background: linear-gradient(150deg,#372b25,#201a1b); border: 1px solid #81684c; border-radius: 9px; color: #ecd5ad; }
+.tour-envelope p { font: 17px/1.3 Georgia, serif; }
+@media (min-width: 880px) and (min-height: 780px) and (prefers-reduced-motion: no-preference) {
+  .tour-card { position: sticky; top: calc(124px + var(--order) * 6px); margin-left: calc(var(--order) * 5px); width: calc(100% - 25px); z-index: var(--order); box-shadow: 0 8px 24px #45281915; }
+  .tour-card:has(:focus-visible) { z-index: 8; }
+}
+@media (max-width: 879px) {
+  .tour-layout { display: block; }
+  .tour-index { position: static; grid-template-columns: repeat(3, 1fr); gap: 0 12px; margin-bottom: 18px; }
+  .tour-counter { grid-column: 1 / -1; }
+  .tour-index a { font-size: 13px; gap: 6px; }
+}
+@media (max-width: 620px) {
+  .tour-card { grid-template: auto auto / minmax(0, 1fr); padding: 22px 16px; border-radius: 22px; }
+  .tour-card h3 br { display: none; }
+  .tour-card h3 { margin-top: 8px; }
+  .tour-card .extension-story-caption { padding-top: 8px; max-width: 100%; }
+  .tour-index { grid-template-columns: repeat(2, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { html:has(.tour-layout) { scroll-behavior: auto; } }
