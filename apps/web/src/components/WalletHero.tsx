@@ -63,7 +63,7 @@ export function WalletHero({ storeUrl }: { storeUrl: string }) {
       <PhoneTour />
       <div className="wallet-colophon">
         <div><h2>A QoreChain wallet for iPhone and Chrome.</h2>
-          <p>Send and swap tokens, split bills, and connect to apps. Your keys stay on your device. Native payments use post-quantum signatures.</p></div>
+          <p>Send and swap tokens, split bills, and connect to apps. Your keys stay on your device. <a className="underline underline-offset-4" href="/presentation">Explore the Zeni presentation →</a></p></div>
         <div className="wallet-platforms">
           <a className="framer-btn-orange" href={storeUrl} target="_blank" rel="noreferrer"><Chrome size={17} />Add to Chrome</a>
           <a href="https://github.com/Trymbakmahant/zeni-wallet#build-the-ios-app"><Smartphone size={16} />iOS setup <ArrowUpRight size={14} /></a>
