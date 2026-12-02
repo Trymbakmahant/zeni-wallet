@@ -43,11 +43,11 @@ MetaMask can also transact on QoreChain when the required PQ authorization is ar
 3. Get testnet QOR from the [official Diana faucet](https://dashboard.qorechain.io/faucet).
 4. Send QOR, swap supported testnet assets, or connect to an app.
 
-The repository's packaged extension is **v0.1.7**. Store updates are released separately; use this build for confidential notes and Split.
+The repository's packaged extension is **v0.1.8**. Store updates are released separately. Open **Home → Split bill** to create an encrypted request or pay your share inside the wallet.
 
 ### Chrome extension QOR transfers
 
-For manual installation, extract the [v0.1.7 ZIP](apps/web/public/downloads/zeni-wallet-extension-0.1.7.zip), open `chrome://extensions`, enable **Developer mode**, and select the extracted folder with **Load unpacked**. Chrome does not load the ZIP directly. Use Chrome 124 or newer.
+For manual installation, extract the [v0.1.8 ZIP](apps/web/public/downloads/zeni-wallet-extension-0.1.8.zip), open `chrome://extensions`, enable **Developer mode**, and select the extracted folder with **Load unpacked**. Chrome does not load the ZIP directly. Use Chrome 124 or newer.
 
 To build from source instead, run these commands from the repository root after installing dependencies:
 
