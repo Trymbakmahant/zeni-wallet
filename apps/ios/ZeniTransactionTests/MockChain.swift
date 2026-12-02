@@ -7,6 +7,10 @@ final class MockChain: @unchecked Sendable {
     private let lock = NSLock()
     private var history: [WalletActivityItem] = []
     private var registered = false
+    private var kemKey: Data?
+    private var packets: [String: String] = [:]
+    private var indexedMemo = ""
+    var refuseNotes = false
     private var sequence = 0
     private var pendingIsRegistration = false
     private var account: PublicAccountInfo?
@@ -41,6 +45,19 @@ final class MockChain: @unchecked Sendable {
                 body = result
             } else { body = Data() }
             func json(_ value: Any) throws -> Data { try JSONSerialization.data(withJSONObject: value) }
+            if url.host == "zeni-wallet.onrender.com" {
+                guard !refuseNotes, request.value(forHTTPHeaderField: "Origin") == "https://ios.zeni-wallet.app" else { throw URLError(.badServerResponse) }
+                if request.httpMethod == "POST" {
+                    let obj = try JSONSerialization.jsonObject(with: body) as? [String: String]
+                    packets[path] = obj?["packet"]
+                    return try json(["digest": url.lastPathComponent])
+                }
+                return try json(["packet": packets[path] ?? ""])
+            }
+            if path.contains("/pqc/v1/kem/") {
+                guard let kemKey else { return try json(["found": false]) }
+                return try json(["found": true, "key": ["address": url.lastPathComponent, "algorithm_id": 2, "public_key": kemKey.base64EncodedString()]])
+            }
             if url.host == "evm-testnet.qore.host" {
                 let rpc = try JSONSerialization.jsonObject(with: body) as? [String: Any] ?? [:]
                 let method = rpc["method"] as? String ?? ""
@@ -110,9 +127,9 @@ final class MockChain: @unchecked Sendable {
                 let sender = "qor1ff44amgm07w2nrfuk6u25kfu8tlprdm2yj52dp"
                 let recipient = account?.cosmosAddress ?? ""
                 let message: [String: Any] = ["@type": "/cosmos.bank.v1beta1.MsgSend",
-                    "from_address": sender, "to_address": recipient,
-                    "amount": [["denom": "uqor", "amount": "5000000"]]]
-                let tx: [String: Any] = ["body": ["messages": [message]],
+                    "from_address": indexedMemo.isEmpty ? sender : recipient, "to_address": recipient,
+                    "amount": [["denom": "uqor", "amount": indexedMemo.isEmpty ? "5000000" : "1250000"]]]
+                let tx: [String: Any] = ["body": ["messages": [message], "memo": indexedMemo],
                     "auth_info": ["fee": ["amount": [["denom": "uqor", "amount": "1000"]]]]]
                 let receipt: [String: Any] = ["code": 0, "height": "128",
                     "txhash": String(repeating: "C", count: 64), "timestamp": "2026-11-18T10:00:00Z", "events": []]
@@ -121,6 +138,15 @@ final class MockChain: @unchecked Sendable {
             if path.hasSuffix("/txs"), request.httpMethod == "POST" {
                 let payload = try JSONSerialization.jsonObject(with: body) as? [String: String] ?? [:]
                 guard let bytes = Data(base64Encoded: payload["tx_bytes"] ?? "") else { throw URLError(.cannotDecodeContentData) }
+                for key in packets.keys {
+                    let memo = "zeni:note:relay1:" + String(key.split(separator: "/").last!)
+                    if bytes.range(of: Data(memo.utf8)) != nil { indexedMemo = memo }
+                }
+                // Mock the registry entry from the actual MsgRegisterKEMKey encoded in the signed transaction.
+                if bytes.range(of: Data("/qorechain.pqc.v1.MsgRegisterKEMKey".utf8)) != nil,
+                   let range = bytes.range(of: Data([0x10, 2, 0x1a, 0xa0, 0x0c])), bytes.count >= range.upperBound + 1568 {
+                    kemKey = bytes.subdata(in: range.upperBound..<range.upperBound + 1568)
+                }
                 let hash = SHA256.hash(data: bytes).map { String(format: "%02X", $0) }.joined()
                 hashWasSaved = hashWasSaved && history.contains { $0.hash == hash && $0.status == "PENDING" }
                 broadcasts += 1

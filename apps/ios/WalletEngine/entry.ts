@@ -1,6 +1,9 @@
 import { AccountActivityClient, mergeAccountActivity, type ActivityCursor } from '../../../packages/core/src/rpc/activity';
 import { resolveTransactionExplorerUrl } from '../../../packages/core/src/rpc/explorer';
 import { validateDappRequest } from '../../../packages/core/src/account/dapp';
+import { createSplit, openSplit, parseSplitUrl, splitShares, splitUrl, validateSplit } from '../../../packages/core/src/account/split';
+import { openNote } from '../../../packages/core/src/crypto/notes';
+import { deliverPacket, retrievePacket } from '../../../packages/core/src/rpc/note-relay';
 import { ethers } from 'ethers';
 import { clearPqcStatusCache, fetchPqcStatus, isRegisteredPqcKey } from '@qorechain/sdk';
 import { bech32ToEvmAddress, deriveAccountKeys, derivePqcKeypair, generateNewMnemonic, isValidMnemonic, normalizeMnemonic } from '../../../packages/core/src/crypto/derivation';
@@ -38,7 +41,6 @@ let epoch = 0;
 let busy = false;
 let history: any[] = [];
 const quotes = new Map<string, { kind: string; quote: any }>();
-let transferContext: any = null;
 const chainHistory = new Map<string, { items: any[]; nextCursor: ActivityCursor | null; updatedAt: number | null }>();
 const historyRequests = new Map<string, Promise<any>>();
 async function accountActivity(older: boolean) {
@@ -67,7 +69,7 @@ async function accountActivity(older: boolean) {
     amount: item.stage === 'transfer' ? item.amountIn : undefined, token: item.tokenIn, to: item.recipient,
   }));
   const items = mergeAccountActivity(local, snapshot?.items || []).map(item => ({
-    ...item, account: active.cosmosAddress, nativeChain: item.nativeChain === true,
+    ...item, account: active.cosmosAddress, nativeChain: item.nativeChain === true, hasPrivateNote: !!(item.encryptedNote || item.noteFileRef?.relay),
     stage: item.type === 'SETUP' ? 'registration' : item.type === 'SEND' ? 'transfer' : item.type.toLowerCase(),
     amountIn: item.amount ?? item.amountIn, tokenIn: item.token ?? item.tokenIn, recipient: item.to,
   }));
@@ -117,14 +119,7 @@ function samePublicAccount(a: PublicAccount | null, b: PublicAccount): boolean {
   return a?.classicalAddress === b.classicalAddress && a.cosmosAddress === b.cosmosAddress
     && a.pqcPublicKeyHex === b.pqcPublicKeyHex && a.pqcPublicKeyHash === b.pqcPublicKeyHash;
 }
-class ObservedTransfer extends QorTransferClient {
-  protected override async broadcastNative(active: any, message: any, classical: boolean, quote: any, check: () => void) {
-    return super.broadcastNative(active, message, classical, quote, check, async update => {
-      await record({ ...transferContext, hash: update.hash, nativeChain: true, stage: classical ? 'registration' : 'transfer', status: update.status, gasCost: `${ethers.formatUnits(update.feeUqor, 6)} QOR`, error: update.error });
-    });
-  }
-}
-const transfers = new ObservedTransfer(provider);
+const transfers = new QorTransferClient(provider);
 function unlocked() {
   if (!account) throw new Error('Unlock your wallet to continue.');
   return account;
@@ -178,7 +173,11 @@ async function invoke(method: string, payload: any) {
       }
       return true;
     }
-    if (method === 'lock') { epoch++; account = null; quotes.clear(); messageReviews.clear(); return true; }
+    if (method === 'lock' || method === 'releaseReviewKeys') {
+      epoch++; account = null; messageReviews.clear();
+      if (method === 'lock') quotes.clear();
+      return true;
+    }
     if (method === 'unlock' || method === 'derivePublicAccount') {
       if (busy) throw new Error('A transaction is still in progress.');
       const mnemonic = normalizeMnemonic(payload.mnemonic);
@@ -206,7 +205,7 @@ async function invoke(method: string, payload: any) {
       if (!samePublicAccount(publicAccount, active)) throw new Error('Account changed. Refresh balances.');
       return { bank, evmQor: ethers.formatEther(evm) };
     }
-    const signing = ['executeSwap', 'executeTransfer', 'signDappMessage'].includes(method);
+    const signing = ['executeSwap', 'executeTransfer', 'signDappMessage', 'preparePrivateTransfer', 'reviewKem', 'registerKem', 'createSplit', 'openSplit', 'openPaymentNote'].includes(method);
     const active = signing ? unlocked() : watching(), version = epoch;
     const check = () => {
       if (version !== epoch || (signing ? account !== active : publicAccount !== active)) {
@@ -216,6 +215,49 @@ async function invoke(method: string, payload: any) {
     // Shared quote APIs accept DerivedAccountKeys, but their public-status adapters above read only metadata.
     const quoteAccount = active as ReturnType<typeof deriveAccountKeys>;
     if (busy) throw new Error('A transaction is already in progress.');
+    if (method === 'splitShares' || method === 'createSplit') {
+      const intent = validateSplit('zeni_createSplit', [payload.draft]);
+      if (intent.kind !== 'createSplit') throw new Error('Invalid split.');
+      if (method === 'splitShares') return splitShares(intent.draft);
+      const result = [];
+      for (const link of await createSplit(unlocked(), intent.draft, check)) {
+        check();
+        const packet = payload.short === true ? `relay1:${await deliverPacket(link.packet)}` : link.packet;
+        result.push({ payer: link.payer, amount: link.amount, url: splitUrl({ ...link, packet }) });
+      }
+      check(); return result;
+    }
+    if (method === 'openSplit') {
+      const link = parseSplitUrl(payload.url);
+      if (link.packet.startsWith('relay1:')) link.packet = await retrievePacket(link.packet.slice(7));
+      check();
+      const receipt = await openSplit(unlocked(), link);
+      check(); return { ...receipt, recipient: link.recipient, amount: link.amount, splitId: link.splitId };
+    }
+    if (method === 'openPaymentNote') {
+      const item = chainHistory.get(active.classicalAddress)?.items.find(i => i.hash === payload.hash);
+      const note = item?.encryptedNote ?? item?.noteFileRef;
+      if (!note || (!note.packet && !note.relay)) throw new Error('Refresh Activity to load this payment.');
+      const packet = note.packet ?? await retrievePacket(note.digest);
+      check(); const text = await openNote(unlocked(), packet, note.sender, 'transfer', note.units);
+      check(); return text;
+    }
+    if (method === 'reviewKem') {
+      const budget = await transfers.kemBudget(unlocked()); check();
+      if (!budget) return { registered: true };
+      return remember('kem', { ...budget, registered: false, from: active.cosmosAddress, id: crypto.randomUUID(), expiresAt: Date.now()+120000 });
+    }
+    if (method === 'registerKem') {
+      const q = quotes.get(payload.quoteId);
+      if (q?.kind !== 'kem' || q.quote.from !== active.cosmosAddress || q.quote.expiresAt <= Date.now()) throw new Error('Review setup fees again.');
+      quotes.delete(payload.quoteId); busy = true;
+      try {
+        await noPending(active); check();
+        const u = await transfers.registerKem(unlocked(), q.quote, () => {check(); if (Date.now() >= q.quote.expiresAt) throw new Error('Review expired. Check Activity.');}, u =>
+          record({ account: active.cosmosAddress, hash: u.hash, nativeChain: true, stage: 'registration', status: u.status, gasCost: `${ethers.formatUnits(u.feeUqor, 6)} QOR`, error: u.error }));
+        return u.hash;
+      } finally { busy = false; }
+    }
     if (method === 'prepareDapp') {
       const intent = validateDappRequest(payload.method, payload.params, active.classicalAddress);
       if (intent.kind === 'message') {
@@ -242,10 +284,12 @@ async function invoke(method: string, payload: any) {
       const quote = await swapQuotes.prepareSwap(quoteAccount, payload.tokenIn, payload.tokenOut, payload.amount, payload.slippageBps);
       check(); return remember('swap', quote);
     }
-    if (method === 'prepareTransfer') {
+    if (method === 'prepareTransfer' || method === 'preparePrivateTransfer') {
       if (payload.token !== 'QOR') throw new Error('Only QOR transfers are supported in this release.');
       await noPending(active); check();
-      const quote = await transferQuotes.prepare(quoteAccount, payload.recipient.trim(), payload.amount);
+      const quote = method === 'preparePrivateTransfer'
+        ? await transfers.prepare(unlocked(), payload.recipient.trim(), payload.amount, payload.note)
+        : await transferQuotes.prepare(quoteAccount, payload.recipient.trim(), payload.amount);
       check(); return remember('transfer', quote);
     }
     const kind = method === 'executeSwap' ? 'swap' : method === 'executeTransfer' ? 'transfer' : null;
@@ -271,15 +315,16 @@ async function invoke(method: string, payload: any) {
           throw error;
         }
       }
-      transferContext = { account: active.cosmosAddress, tokenIn: 'QOR', amountIn: quote.amount, recipient: quote.to, gasCost: `Up to ${quote.maxNetworkFee} QOR` };
+      const observe = (stage: string) => (u: import('../../../packages/core/src/rpc/native-transaction').NativeTxUpdate) =>
+        record({ account: active.cosmosAddress, tokenIn: 'QOR', amountIn: quote.amount, recipient: quote.to, stage, nativeChain: true, hash: u.hash, status: u.status, gasCost: `${ethers.formatUnits(u.feeUqor, 6)} QOR`, error: u.error });
       try {
-        const hash = await transfers.send(unlocked(), quote, reviewed);
+        const hash = await transfers.send(unlocked(), quote, reviewed, observe('registration'), observe('transfer'));
         return { hash, stage: 'transfer', status: 'CONFIRMED', explorerUrl: transactionExplorerUrl(hash) };
       } catch (error) {
         if (error instanceof NativeTxError) return { hash: error.update.hash, stage: history.find(item => item.hash === error.update.hash)?.stage || 'transfer', status: error.update.status, explorerUrl: transactionExplorerUrl(error.update.hash), error: error.message };
         throw error;
       }
-    } finally { busy = false; transferContext = null; }
+    } finally { busy = false; }
   } catch (error) { throw new Error(errorMessage(error)); }
 }
 (window as any).ZeniEngine = { invoke };

@@ -1,6 +1,6 @@
 # iOS transaction engine
 
-The native SwiftUI forms call the same `AmmSwapClient`, `QorTransferClient`, and key derivation code used by the extension. The bundled HTML runs locally in a nonpersistent WebKit process, with remote scripts and direct networking disabled. URLSession relays requests only to the two QoreChain Diana endpoints. Wallet phrases are stored only in the biometric-protected Keychain; activity files contain public transaction information.
+The native SwiftUI forms use the extension's shared transfer, swap, key derivation, encrypted note and Split code. The bundled HTML runs as a local file in a nonpersistent WebKit process, with remote scripts and direct networking disabled. URLSession allows the two Diana endpoints and the content-addressed note route on Zeni's relay. Wallet phrases are stored only in the biometric-protected Keychain; the activity journal does not store decrypted notes.
 
 After changing shared TypeScript transaction code, regenerate the checked-in resource from `apps/ios`:
 

@@ -56,6 +56,21 @@ struct WalletHistoryPage: Decodable {
     let error: String?
 }
 
+struct SplitShare: Decodable, Identifiable {
+    let payer, amount: String
+    let url: String?
+    var id: String { payer }
+}
+struct SplitReceipt: Decodable {
+    let title, breakdown, total, payer, recipient, amount, splitId: String
+    let count: Int
+}
+struct PrivateNoteSetup: Decodable {
+    let registered: Bool
+    let id, maxFee: String?
+    let registrationRequired: Bool?
+}
+
 struct WalletActivityItem: Codable, Identifiable, Equatable {
     let hash: String
     let account: String
@@ -73,6 +88,7 @@ struct WalletActivityItem: Codable, Identifiable, Equatable {
     let type: String?
     let source: String?
     let transfers: [WalletActivityTransfer]?
+    var hasPrivateNote: Bool? = nil
     var id: String { hash.lowercased() }
     var title: String {
         if status == "FAILED" { return "Failed transaction" }
@@ -127,7 +143,6 @@ final class WalletTransactionEngine: NSObject, WKScriptMessageHandlerWithReply, 
             guard let url = Bundle.main.url(forResource: "WalletEngine", withExtension: "html") else {
                 throw WalletEngineError.message("The wallet engine is missing from the app bundle.")
             }
-            let html = try String(contentsOf: url, encoding: .utf8)
             let configuration = WKWebViewConfiguration()
             configuration.websiteDataStore = .nonPersistent()
             configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "wallet")
@@ -137,7 +152,8 @@ final class WalletTransactionEngine: NSObject, WKScriptMessageHandlerWithReply, 
             webView = view
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 ready = continuation
-                view.loadHTMLString(html, baseURL: nil)
+                // WebKit exposes WebCrypto to local files, but not to an opaque about:blank document.
+                view.loadFileURL(url, allowingReadAccessTo: url)
             }
         }
         loading = task
@@ -173,10 +189,11 @@ final class WalletTransactionEngine: NSObject, WKScriptMessageHandlerWithReply, 
         )
     }
 
-    func lock() {
+    func lock(keepingReview: Bool = false) {
         permitsBroadcast = false
         guard let webView else { return }
-        webView.evaluateJavaScript("window.ZeniEngine?.invoke('lock', {})", completionHandler: nil)
+        let method = keepingReview ? "releaseReviewKeys" : "lock"
+        webView.evaluateJavaScript("window.ZeniEngine?.invoke('\(method)', {})", completionHandler: nil)
     }
 
     func userContentController(_ userContentController: WKUserContentController,
@@ -210,12 +227,17 @@ final class WalletTransactionEngine: NSObject, WKScriptMessageHandlerWithReply, 
     private func request(_ payload: [String: Any]) async throws -> [String: Any] {
         guard let address = payload["url"] as? String, let url = URL(string: address),
               url.scheme == "https", url.user == nil, url.password == nil, url.port == nil,
-              ["api-testnet.qore.host", "evm-testnet.qore.host"].contains(url.host ?? ""),
+              ["api-testnet.qore.host", "evm-testnet.qore.host", "zeni-wallet.onrender.com"].contains(url.host ?? ""),
               let method = payload["method"] as? String, ["GET", "POST"].contains(method) else {
             throw WalletEngineError.message("Wallet request is outside QoreChain Diana.")
         }
         let body = (payload["body"] as? String)?.data(using: .utf8)
-        if method == "POST" {
+        let isRelay = url.host == "zeni-wallet.onrender.com"
+        if isRelay {
+            guard url.query == nil, url.fragment == nil,
+                  url.path.range(of: #"^/v1/notes/0x[0-9a-f]{64}$"#, options: .regularExpression) != nil,
+                  (body?.count ?? 0) <= 32768 else { throw WalletEngineError.message("Invalid note relay request.") }
+        } else if method == "POST" {
             if url.host == "api-testnet.qore.host" {
                 guard ["/cosmos/tx/v1beta1/simulate", "/cosmos/tx/v1beta1/txs"].contains(url.path) else {
                     throw WalletEngineError.message("Unsupported native wallet request.")
@@ -241,6 +263,7 @@ final class WalletTransactionEngine: NSObject, WKScriptMessageHandlerWithReply, 
         request.httpMethod = method
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if isRelay { request.setValue("https://ios.zeni-wallet.app", forHTTPHeaderField: "Origin") }
         let (data, response) = try await session.data(for: request)
         guard let response = response as? HTTPURLResponse, data.count <= 8_000_000 else {
             throw WalletEngineError.message("Invalid QoreChain response.")
@@ -262,7 +285,11 @@ final class WalletTransactionEngine: NSObject, WKScriptMessageHandlerWithReply, 
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        decisionHandler(navigationAction.request.url?.absoluteString == "about:blank" ? .allow : .cancel)
+        guard let target = navigationAction.request.url, target.isFileURL,
+              target == Bundle.main.url(forResource: "WalletEngine", withExtension: "html") else {
+            decisionHandler(.cancel); return
+        }
+        decisionHandler(.allow)
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

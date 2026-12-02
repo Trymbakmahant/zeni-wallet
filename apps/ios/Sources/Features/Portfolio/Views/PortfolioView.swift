@@ -162,6 +162,7 @@ private struct WalletHome: View {
                 WalletActionTile(title: "Send", icon: "arrow.up.right") { open(.send) }
                 WalletActionTile(title: "Receive", icon: "arrow.down.left") { open(.receive) }
                 WalletActionTile(title: "Swap", icon: "arrow.up.arrow.down") { open(.swap) }
+                WalletActionTile(title: "Split bill", icon: "receipt") { open(.split) }
             }
             FaucetCard()
             if let error = state.walletError {

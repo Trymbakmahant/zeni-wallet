@@ -3,12 +3,19 @@
 Zeni is a native, self-custodial iOS wallet application built in Swift 5.10 and SwiftUI for iOS 17+.
 
 ## Features
+- **Encrypted notes and Zeni Split (0.1.8)**: In **Receive**, check private-note setup and confirm the fee before registration. Attach notes in **Send** and open incoming notes from **Activity** with device authentication. **Home → Split bill** creates participant-specific requests or opens existing web/extension links. Opening a receipt does not pay it: review the fee, then authorize settlement.
 - **Biometric Keychain Security**: Master cryptographic entropy protected by Secure Enclave hardware biometrics (`kSecAccessControlBiometryCurrentSet`).
 - **Post-Quantum Hybrid Signatures**: Classical `secp256k1` + `ML-DSA-87` (NIST FIPS 204 Dilithium-5).
 - **In-Memory Zeroization**: Sensitive buffers wrapped in `SecureData` with immediate zeroing on deallocation.
 - **Privacy Snapshot Shield**: Automatic blur overlay when the app is placed in the background or during app-switching.
 
 ---
+
+Self-contained Split links work without a relay. For encrypted payment delivery and
+optional short links, add `https://ios.zeni-wallet.app` to the note relay's
+`ALLOWED_ORIGINS` without removing existing entries. This is the native client's
+origin identifier, not a website users visit. Only ciphertext and public metadata
+reach the relay. Amounts and addresses remain public; no Supabase credentials belong in iOS.
 
 ## How to Run in Xcode
 

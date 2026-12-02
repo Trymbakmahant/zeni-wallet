@@ -297,7 +297,7 @@ public final class AppState {
     }
 
     private func withSigningAuthorization<Result>(
-        prompt: String,
+        prompt: String, keepingReview: Bool = false,
         operation: (WalletTransactionEngine) async throws -> Result
     ) async throws -> Result {
         try requireTransactionAccount()
@@ -310,7 +310,7 @@ public final class AppState {
         defer { isTransacting = false; isAuthenticating = false; isUnlocked = false }
         let runtime = try await publicEngine()
         // Every signature obtains a fresh Keychain authentication context. No browsing unlock is reused.
-        defer { runtime.lock() }
+        defer { runtime.lock(keepingReview: keepingReview && version == sessionVersion) }
         let data = try await signingKeyLoader(prompt)
         guard version == sessionVersion, activeAccount == expectedAccount else { throw CancellationError() }
         guard let mnemonic = String(data: data, encoding: .utf8) else {
@@ -322,7 +322,9 @@ public final class AppState {
         }
         isAuthenticating = false
         isUnlocked = true
-        return try await operation(runtime)
+        let result = try await operation(runtime)
+        guard version == sessionVersion, activeAccount == expectedAccount else { throw CancellationError() }
+        return result
     }
 
     func lock() {
@@ -368,7 +370,12 @@ public final class AppState {
         return quote
     }
 
-    func prepareTransfer(recipient: String, amount: String, token: String) async throws -> TransferQuote {
+    func prepareTransfer(recipient: String, amount: String, token: String, note: String = "") async throws -> TransferQuote {
+        if !note.isEmpty {
+            return try await withSigningAuthorization(prompt: "Encrypt and sign this note (no payment yet)", keepingReview: true) { runtime in
+                try await runtime.call("preparePrivateTransfer", payload: ["recipient": recipient, "amount": amount, "token": token, "note": note])
+            }
+        }
         try requireTransactionAccount()
         let version = sessionVersion
         let runtime = try await publicEngine()
@@ -404,6 +411,41 @@ public final class AppState {
         let review: DappReview = try await runtime.call("prepareDapp", payload: ["method": method, "params": params])
         guard version == sessionVersion else { throw CancellationError() }
         return review
+    }
+
+    func reviewPrivateNotes() async throws -> PrivateNoteSetup {
+        try await withSigningAuthorization(prompt: "Check your private note key", keepingReview: true) { try await $0.call("reviewKem") }
+    }
+
+    func registerPrivateNotes(_ id: String) async throws -> String {
+        try await withSigningAuthorization(prompt: "Confirm private note registration and setup fees") { runtime in
+            runtime.permitsBroadcast = true
+            defer { runtime.permitsBroadcast = false }
+            return try await runtime.call("registerKem", payload: ["quoteId": id])
+        }
+    }
+
+    func splitShares(_ draft: [String: Any]) async throws -> [SplitShare] {
+        let runtime = try await publicEngine()
+        return try await runtime.call("splitShares", payload: ["draft": draft])
+    }
+
+    func createSplit(_ draft: [String: Any], short: Bool) async throws -> [SplitShare] {
+        try await withSigningAuthorization(prompt: "Sign these encrypted requests (no funds will move)") {
+            try await $0.call("createSplit", payload: ["draft": draft, "short": short])
+        }
+    }
+
+    func openSplit(_ url: String) async throws -> SplitReceipt {
+        try await withSigningAuthorization(prompt: "Open your encrypted Split receipt") {
+            try await $0.call("openSplit", payload: ["url": url])
+        }
+    }
+
+    func openPaymentNote(_ hash: String) async throws -> String {
+        try await withSigningAuthorization(prompt: "Decrypt your payment note") {
+            try await $0.call("openPaymentNote", payload: ["hash": hash])
+        }
     }
 
     func executeDapp(review: DappReview, validateRequest: () throws -> Void = {}) async throws -> String {

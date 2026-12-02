@@ -3,13 +3,14 @@ import CoreImage.CIFilterBuiltins
 import UIKit
 
 enum TransactionDestination: String, Identifiable {
-    case send, receive, swap, wallet, activity
+    case send, receive, swap, wallet, activity, split
     var id: Self { self }
     var title: LocalizedStringKey {
         switch self {
         case .send: "Send Tokens"
         case .receive: "Receive Assets"
         case .swap: "In-Wallet Swap"
+        case .split: "Split bill"
         case .wallet: "Your Wallet"
         case .activity: "Activity"
         }
@@ -31,10 +32,13 @@ struct WalletTransactionSheet: View {
                         TransactionActivityView(state: state)
                     } else if destination == .receive, let account = state.activeAccount {
                         ReceiveAssetsView(evmAddress: account.evmAddress, cosmosAddress: account.cosmosAddress)
+                        PrivateNotesSetupView(state: state)
                     } else if !state.hasWallet || destination == .wallet {
                         WalletAccessView(state: state)
                     } else if destination == .send {
                         TransferForm(state: state)
+                    } else if destination == .split {
+                        SplitBillForm(state: state)
                     } else {
                         SwapForm(state: state)
                     }
@@ -66,6 +70,7 @@ private struct TransactionSheetHeader: View {
         case .send: "paperplane"
         case .receive: "qrcode"
         case .swap: "arrow.up.arrow.down"
+        case .split: "receipt"
         case .wallet: "wallet.pass"
         case .activity: "clock"
         }
@@ -99,7 +104,7 @@ private struct TransactionSheetHeader: View {
 private struct ReceiveAssetsView: View {
     let evmAddress: String
     let cosmosAddress: String
-    @State private var useNativeAddress = false
+    @State private var useNativeAddress = true
     @State private var qrImage: UIImage?
 
     private var selectedAddress: String { useNativeAddress ? cosmosAddress : evmAddress }
@@ -246,6 +251,7 @@ private struct TransferForm: View {
     @State private var symbol = "QOR"
     @State private var recipient = ""
     @State private var amount = ""
+    @State private var note = ""
     @State private var quote: TransferQuote?
     @State private var result: TransactionResult?
     @State private var isWorking = false
@@ -281,6 +287,13 @@ private struct TransferForm: View {
                         .frame(minHeight: 44)
                 }
                 TransactionAmountField(amount: $amount, symbol: symbol).disabled(isWorking || quote != nil)
+                if symbol == "QOR" {
+                    TextField("Private payment note (optional)", text: $note, axis: .vertical)
+                        .padding(14).transactionCard().disabled(isWorking || quote != nil)
+                    if !note.isEmpty {
+                        Text("Only the note is private. Your wallet verifies encrypted delivery before sending QOR.").font(.caption)
+                    }
+                }
                 HStack {
                     Label("Network fee", systemImage: "fuelpump")
                         .foregroundStyle(Color.zeniMuted)
@@ -314,7 +327,7 @@ private struct TransferForm: View {
             error = nil
             defer { isWorking = false }
             do {
-                let next = try await state.prepareTransfer(recipient: recipient.trimmingCharacters(in: .whitespacesAndNewlines), amount: maximum ? "MAX" : amount, token: symbol)
+                let next = try await state.prepareTransfer(recipient: recipient.trimmingCharacters(in: .whitespacesAndNewlines), amount: maximum ? "MAX" : amount, token: symbol, note: note)
                 quote = next
                 amount = next.amount
             } catch { self.error = error.localizedDescription }
@@ -599,6 +612,10 @@ struct TransactionActivityView: View {
 private struct WalletActivityRow: View {
     let state: AppState
     let item: WalletActivityItem
+    @State private var note: String?
+    @State private var noteError: String?
+    @State private var loadingNote = false
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -636,9 +653,144 @@ private struct WalletActivityRow: View {
                 Text("Network fees: \(fee)").font(.caption)
             }
             if let error = item.error { TransactionErrorView(message: error) }
+            if item.hasPrivateNote == true {
+                if let note { Label(note, systemImage: "lock.open").privacySensitive() }
+                else {
+                    Button(noteError == nil ? "Open private note" : "Retry note") {
+                        Task {
+                            loadingNote = true; defer { loadingNote = false }
+                            do { note = try await state.openPaymentNote(item.hash); noteError = nil }
+                            catch { noteError = error.localizedDescription }
+                        }
+                    }.disabled(loadingNote)
+                    if let noteError { Text(noteError).font(.caption) }
+                }
+            }
             Text(item.hash).font(.system(.caption2, design: .monospaced)).textSelection(.enabled)
             TransactionExplorerLink(state: state, hash: item.hash)
+        }.padding(16).transactionCard().onChange(of: phase) { if phase == .background { note = nil } }
+    }
+}
+
+private struct PrivateNotesSetupView: View {
+    let state: AppState
+    @State private var review: PrivateNoteSetup?
+    @State private var working = false
+    @State private var error: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Private payment notes", systemImage: "lock.shield").font(.headline)
+            if review?.registered == true { Text("Ready to receive. Share your qor1 address.") }
+            else {
+                if let fee = review?.maxFee {
+                    Text("Maximum setup fee: \(fee) QOR · \(review?.registrationRequired == true ? "2 transactions" : "1 transaction")")
+                } else { Text("Check your encryption key before someone sends a private note or Split receipt.").font(.caption) }
+                Button(review?.id == nil ? "Check setup" : "Confirm & enable private notes") {
+                    working = true; error = nil
+                    Task {
+                        defer { working = false }
+                        do {
+                            if let id = review?.id {
+                                _ = try await state.registerPrivateNotes(id)
+                                review = PrivateNoteSetup(registered: true, id: nil, maxFee: nil, registrationRequired: nil)
+                            } else { review = try await state.reviewPrivateNotes() }
+                        } catch { review = nil; self.error = error.localizedDescription }
+                    }
+                }.disabled(working)
+            }
+            if let error { Text(error).font(.caption); Link("Diana testnet faucet", destination: URL(string: "https://dashboard.qorechain.io/faucet")!) }
         }.padding(16).transactionCard()
+    }
+}
+
+private struct SplitBillForm: View {
+    let state: AppState
+    @State private var opening = false
+    @State private var title = ""
+    @State private var details = ""
+    @State private var total = ""
+    @State private var participants = ""
+    @State private var link = ""
+    @State private var short = false
+    @State private var working = false
+    @State private var shares: [SplitShare] = []
+    @State private var receipt: SplitReceipt?
+    @State private var quote: TransferQuote?
+    @State private var result: TransactionResult?
+    @State private var error: String?
+    @State private var previouslyPaid = false
+    @Environment(\.scenePhase) private var phase
+    private var draft: [String: Any] {
+        ["title": title, "breakdown": details, "total": total, "participants": participants.split { $0.isWhitespace || $0 == "," }.map(String.init)]
+    }
+    private func perform(_ action: @escaping () async throws -> Void) {
+        guard !working else { return }
+        working = true; error = nil
+        Task { defer { working = false }; do { try await action() } catch { self.error = error.localizedDescription } }
+    }
+    private func marker(_ r: SplitReceipt) -> String { "zeni.split.paid.\(r.payer).\(r.recipient).\(r.splitId)" }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Picker("Split", selection: $opening) { Text("Create bill").tag(false); Text("Open request").tag(true) }.pickerStyle(.segmented)
+            if !opening {
+                if shares.isEmpty {
+                    TextField("Bill title", text: $title)
+                    TextField("Total QOR", text: $total).keyboardType(.decimalPad)
+                    TextField("Paying qor1 addresses, one per line", text: $participants, axis: .vertical).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("Private receipt details", text: $details, axis: .vertical)
+                    Toggle("Short links (upload encrypted receipts)", isOn: $short)
+                    Text("Shares are divided equally. Each participant must enable private notes in Receive.").font(.caption)
+                    Button("Review shares") { perform { shares = try await state.splitShares(draft) } }
+                } else {
+                    Text(title).font(.headline)
+                    Text(details).privacySensitive()
+                    ForEach(shares) { share in
+                        VStack(alignment: .leading) {
+                            Text("\(share.amount) QOR").bold()
+                            Text(share.payer).font(.caption.monospaced())
+                            if let url = share.url { ShareLink(item: url) { Label("Share payment link", systemImage: "square.and.arrow.up") } }
+                        }.padding(12).transactionCard()
+                    }
+                    if shares.first?.url == nil {
+                        Button("Sign & create links (no payment)") { perform { shares = try await state.createSplit(draft, short: short) } }
+                    }
+                    Button("Edit bill") { shares = [] }
+                }
+            } else if let result { TransactionResultView(state: state, result: result) }
+            else if let receipt {
+                Text("Verified receipt").font(.caption).foregroundStyle(Color.zeniGreen)
+                Text(receipt.title).font(.headline)
+                Text(receipt.breakdown).privacySensitive()
+                Text("Your share: \(receipt.amount) QOR of \(receipt.total) QOR")
+                Text(receipt.recipient).font(.caption.monospaced())
+                if previouslyPaid { Text("This request was already submitted on this device. Check Activity before sending again.") }
+                else if let quote {
+                    TransferReview(quote: quote)
+                    QuoteConfirmButton(expiration: quote.expiration, title: "Authorize & settle", isWorking: working) {
+                        perform {
+                            let key = marker(receipt)
+                            guard !UserDefaults.standard.bool(forKey: key) else { previouslyPaid = true; return }
+                            result = try await state.execute(quoteID: quote.id, isSwap: false)
+                            if result?.stage == "transfer", result?.status != "FAILED" { UserDefaults.standard.set(true, forKey: key) }
+                            self.quote = nil
+                        }
+                    }
+                    Button("Refresh fee review") { self.quote = nil }
+                } else {
+                    Button("Review payment fee") { perform { quote = try await state.prepareTransfer(recipient: receipt.recipient, amount: receipt.amount, token: "QOR") } }
+                }
+                Button("Open another request") { self.receipt = nil; quote = nil; link = "" }
+            } else {
+                TextField("Paste a Zeni payment link", text: $link, axis: .vertical).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Verify & open receipt") { perform {
+                    let r = try await state.openSplit(link.trimmingCharacters(in: .whitespacesAndNewlines))
+                    previouslyPaid = UserDefaults.standard.bool(forKey: marker(r)); receipt = r
+                } }
+            }
+            if let error { TransactionErrorView(message: error) }
+            if working { ProgressView() }
+        }.textFieldStyle(.roundedBorder).disabled(working)
+        .onChange(of: phase) { if phase == .background { receipt = nil; quote = nil; title = ""; details = ""; shares = [] } }
     }
 }
 

@@ -224,6 +224,40 @@ struct ZeniTransactionTests {
         #expect(!engine.permitsBroadcast)
     }
 
+    @Test func encryptedSetupSplitAndPaymentUseReviewedKeysAndFailClosed() async throws {
+        let phrase = referencePhrase
+        let (state, _, chain) = try await viewingFixture { _ in Data(phrase.utf8) }
+        let address = try #require(state.activeAccount?.cosmosAddress)
+        let review = try await state.reviewPrivateNotes()
+        #expect(review.registrationRequired == true)
+        #expect(chain.broadcastCount == 0)
+        _ = try await state.registerPrivateNotes(try #require(review.id))
+        #expect(try await state.reviewPrivateNotes().registered)
+        #expect(chain.broadcastCount == 2)
+        let draft: [String: Any] = ["total": "1.25", "participants": [address], "title": "Dinner", "breakdown": "Private receipt"]
+        for short in [false, true] {
+            let shares = try await state.createSplit(draft, short: short)
+            let link = try #require(shares.first?.url)
+            #expect(!link.contains("Dinner"))
+            #expect(link.contains("#relay1") == short)
+            let receipt = try await state.openSplit(link)
+            #expect(receipt.breakdown == "Private receipt" && receipt.amount == "1.25")
+            #expect(!state.isUnlocked && chain.broadcastCount == 2)
+        }
+        let quote = try await state.prepareTransfer(recipient: address, amount: "1.25", token: "QOR", note: "Private payment fixture")
+        chain.refuseNotes = true
+        do { _ = try await state.execute(quoteID: quote.id, isSwap: false); Issue.record("Sent with relay offline") }
+        catch { #expect(error.localizedDescription.contains("No QOR sent")) }
+        #expect(chain.broadcastCount == 2)
+        chain.refuseNotes = false
+        let retry = try await state.prepareTransfer(recipient: address, amount: "1.25", token: "QOR", note: "Private payment fixture")
+        let payment = try await state.execute(quoteID: retry.id, isSwap: false)
+        #expect(payment.status == "CONFIRMED" && chain.broadcastCount == 3)
+        await state.refreshActivity()
+        let incoming = try #require(state.activity.first { $0.hasPrivateNote == true })
+        #expect(try await state.openPaymentNote(incoming.hash) == "Private payment fixture")
+    }
+
     @Test func publicBalancesAndQuotesDoNotRequestAuthentication() async throws {
         var authenticationCount = 0
         let (state, engine, chain) = try await viewingFixture { _ in
