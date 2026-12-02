@@ -7,12 +7,13 @@ import { ActivityView } from "./views/ActivityView";
 import { SettingsView } from "./views/SettingsView";
 import { TradeView } from "./views/TradeView";
 import { AppsView } from "./views/AppsView";
+import { SplitModal } from "./views/SplitModal";
 import { AccountSwitcher } from "./components/AccountSwitcher";
 import { StartupScreen } from "./components/StartupScreen";
 import { Home, ArrowLeftRight, LayoutGrid, Clock, Settings, ShieldCheck, Lock, Copy, Check } from "lucide-react";
 
 const MainLayout: React.FC = () => {
-  const { isInitialized, isLocked, pendingApprovals, pendingRelease, lock, activeAddress } = useWallet();
+  const { isInitialized, isLocked, pendingApprovals, pendingRelease, lock, activeAddress, activeModal } = useWallet();
   const [dismissedRelease, setDismissedRelease] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"home" | "trade" | "apps" | "activity" | "settings">("home");
   const [copied, setCopied] = useState(false);
@@ -32,8 +33,13 @@ const MainLayout: React.FC = () => {
     return <main className="flex h-full flex-col justify-center gap-5 bg-black px-6 text-white">
       <span className="text-xs font-mono uppercase tracking-wider text-[#E06341]">Zeni Wallet updated</span>
       <h1 className="text-3xl font-semibold">What's new in {pendingRelease}</h1>
+      {pendingRelease === "0.1.8" && <ul className="list-disc space-y-3 pl-5 text-sm text-zinc-300">
+        <li>Choose Split bill on Home to review each share and create encrypted payment links without leaving the wallet.</li>
+        <li>Paste a link in Open a request to verify your receipt and review the fee before paying in native QOR.</li>
+      </ul>}
       {pendingRelease === "0.1.7" && <ul className="list-disc space-y-3 pl-5 text-sm text-zinc-300">
         <li>Enable confidential notes in Receive to register your encryption key.</li>
+        <li>Attach a private note to a QOR payment. The recipient can open it in Activity without choosing a file.</li>
         <li>Open Zeni Split from Apps to share encrypted expense requests and settle in native QOR.</li>
         <li>Agent Sessions is retired. Removing its interface does not revoke existing on-chain grants.</li>
       </ul>}
@@ -93,6 +99,7 @@ const MainLayout: React.FC = () => {
         {activeTab === "apps" && <AppsView />}
         {activeTab === "activity" && <ActivityView />}
         {activeTab === "settings" && <SettingsView />}
+        {activeModal === "split" && !pendingApprovals.length && <SplitModal />}
       </main>
 
       {/* Bottom Nav: Home | Trade | Apps | Activity | Settings */}

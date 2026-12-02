@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { parseEther, toQuantity } from "ethers";
-import { deliverPacket, retrievePacket, evmToBech32Address, validateSplit, type SplitLink } from "@zeni/core";
+import { deliverPacket, retrievePacket, evmToBech32Address, parseSplitUrl, splitUrl, validateSplit, type SplitLink } from "@zeni/core";
 import "./split.css";
 
 interface Provider {
@@ -14,18 +14,12 @@ const wallet = () => {
   return provider;
 };
 async function readLink() {
-  const q = new URLSearchParams(location.search);
-  if (location.hash.length > 32000 || [...q.keys()].length !== 3) throw new Error("Incomplete or invalid payment link.");
-  const intent = validateSplit("zeni_openSplit", [{ recipient: q.get("recipient"), amount: q.get("amount"), splitId: q.get("splitId"), packet: decodeURIComponent(location.hash.slice(1)) }]);
-  if (intent.kind !== "openSplit") throw new Error("Invalid payment link.");
-  if (intent.link.packet.startsWith("relay1:")) return { ...intent.link, packet: await retrievePacket(intent.link.packet.slice(7)) };
-  return intent.link;
+  const link = parseSplitUrl(location.href, location.origin);
+  if (link.packet.startsWith("relay1:")) return { ...link, packet: await retrievePacket(link.packet.slice(7)) };
+  return link;
 }
 function payUrl(link: SplitLink) {
-  const u = new URL("/pay", location.origin);
-  u.search = new URLSearchParams({ splitId: link.splitId, amount: link.amount, recipient: link.recipient }).toString();
-  u.hash = encodeURIComponent(link.packet);
-  return u.href;
+  return splitUrl(link, location.origin);
 }
 type Receipt = { title: string; breakdown: string; total: string; count: number; payer: string };
 type Verified = { link: SplitLink; receipt: Receipt; account: string; url: string };

@@ -3,6 +3,7 @@ import {
   ArrowUpRight,
   ArrowDownLeft,
   ArrowUpDown,
+  Receipt,
   RotateCw,
   Sparkles,
   CheckCircle2,
@@ -50,7 +51,7 @@ export const PortfolioView: React.FC = () => {
       </div>
 
       {/* 2. Action Buttons Row: Send | Receive | Swap (MetaMask Squircles) */}
-      <div className="grid grid-cols-3 gap-2.5 pt-1 pb-1">
+      <div className="grid grid-cols-4 gap-2 pt-1 pb-1">
         {/* Send */}
         <button
           onClick={() => openModal("send")}
@@ -82,6 +83,10 @@ export const PortfolioView: React.FC = () => {
             <ArrowUpDown className="w-5 h-5 text-white" />
           </div>
           <span className="text-xs font-semibold text-white">Swap</span>
+        </button>
+        <button onClick={() => openModal("split")} className="flex flex-col items-center justify-center py-3.5 px-2 rounded-2xl bg-[#141417] hover:bg-[#1E1E22] border border-[#222226]">
+          <span className="w-7 h-7 flex items-center justify-center mb-1"><Receipt className="w-5 h-5 text-[#F29172]" /></span>
+          <span className="text-xs font-semibold text-white">Split bill</span>
         </button>
       </div>
 

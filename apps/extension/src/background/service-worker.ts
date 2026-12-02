@@ -35,7 +35,7 @@ import {
   decryptVault,
   openNote,
   retrievePacket,
-  type SplitIntent, validateSplit, createSplit, openSplit,
+  type SplitIntent, validateSplit, createSplit, openSplit, parseSplitUrl, splitUrl, deliverPacket,
 } from "@zeni/core";
 import { ethers, formatEther, parseEther } from "ethers";
 
@@ -865,6 +865,33 @@ class BackgroundController {
         }
 
         return { resolved: true };
+      }
+
+      case "CREATE_WALLET_SPLIT":
+      case "OPEN_WALLET_SPLIT": {
+        const active = this.getActiveAccount(), generation = this.vaultGeneration;
+        const check = () => {
+          if (!active || active.classicalAddress !== message.account || this.getActiveAccount() !== active || this.vaultGeneration !== generation || this.vaultMutationInProgress) throw new Error("Wallet changed. Open Split again.");
+        };
+        check();
+        if (message.type === "CREATE_WALLET_SPLIT") {
+          const intent = validateSplit("zeni_createSplit", [message.draft]);
+          if (intent.kind !== "createSplit") throw new Error("Invalid split.");
+          const links = await createSplit(active!, intent.draft, check), result = [];
+          for (const link of links) {
+            check();
+            const packet = message.short === true ? `relay1:${await deliverPacket(link.packet)}` : link.packet;
+            result.push({ payer: link.payer, amount: link.amount, url: splitUrl({ ...link, packet }) });
+          }
+          check();
+          return result;
+        }
+        const link = parseSplitUrl(message.url);
+        if (link.packet.startsWith("relay1:")) link.packet = await retrievePacket(link.packet.slice(7));
+        check();
+        const receipt = await openSplit(active!, link);
+        check();
+        return { receipt, recipient: link.recipient, amount: link.amount, splitId: link.splitId };
       }
 
       case "PREPARE_QOR_TRANSFER": {

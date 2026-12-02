@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useWallet } from "../context/WalletContext";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -414,6 +415,7 @@ const AppTile: React.FC<{ item: LauncherItem }> = ({ item }) => {
 };
 
 export const AppsView: React.FC = () => {
+  const { openModal } = useWallet();
   const [tool, setTool] = useState<ToolId | null>(null);
 
   if (tool === "stamp") return <StampTool onBack={() => setTool(null)} />;
@@ -442,7 +444,7 @@ export const AppsView: React.FC = () => {
 
       {/* Featured */}
       <button
-        onClick={() => chrome.tabs.create({ url: "https://zeni-wallet.vercel.app/split" })}
+        onClick={() => openModal("split")}
         className="relative overflow-hidden text-left rounded-2xl border border-[#FBBF24]/30 p-4 cursor-pointer group transition-colors hover:border-[#FBBF24]/60"
         style={{ background: "radial-gradient(120% 140% at 100% 0%, rgba(251,191,36,0.24) 0%, rgba(251,191,36,0.05) 45%, #0E0E11 75%)" }}
       >

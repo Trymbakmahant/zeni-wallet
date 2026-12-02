@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as ethers from 'ethers';
-import { newVaultPasswordError, validateDappRequest, validateSplit, mergeAccountActivity, EVM_READ_METHODS, validateEvmRead, MAX_DAPP_REQUEST_BYTES } from '../../../packages/core/dist/index.js';
+import { newVaultPasswordError, validateDappRequest, validateSplit, parseSplitUrl, splitUrl, mergeAccountActivity, EVM_READ_METHODS, validateEvmRead, MAX_DAPP_REQUEST_BYTES } from '../../../packages/core/dist/index.js';
 
 const source = readFileSync(new URL('../src/background/service-worker.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
@@ -67,7 +67,7 @@ function fixture() {
     },
     repairPqcPublicKeyHash: (value) => value,
     AmmSwapClient: class { async balances() { return { QOR: "0", fUSD: "0", fETH: "0", fBTC: "0" }; } },
-    newVaultPasswordError, validateDappRequest, validateSplit, mergeAccountActivity, EVM_READ_METHODS, validateEvmRead, MAX_DAPP_REQUEST_BYTES,
+    newVaultPasswordError, validateDappRequest, validateSplit, parseSplitUrl, splitUrl, mergeAccountActivity, EVM_READ_METHODS, validateEvmRead, MAX_DAPP_REQUEST_BYTES,
     async openSplit() { if (decryptGate) await decryptGate; return { title: 'PRIVATE RECEIPT' }; },
     async openNote(_active, packet, sender, purpose, units) {
       assert.deepEqual([packet, sender, purpose, units], ['encrypted fixture', 'sender', 'transfer', '200']);
@@ -269,6 +269,21 @@ async function connected() {
   return { f, p };
 }
 const pendingRequest = async f => (await f.message('GET_PENDING_APPROVALS')).data[0];
+
+test('wallet-native receipt is popup-only, rejects foreign URLs, and never returns plaintext after lock', async () => {
+  const f = fixture(); await f.create();
+  const url = splitUrl({ recipient:'qor1ff44amgm07w2nrfuk6u25kfu8tlprdm2yj52dp', splitId:crypto.randomUUID(), amount:'0.5', packet:'mock packet' });
+  const args = { account:keys.classicalAddress, url };
+  assert.equal((await f.message('OPEN_WALLET_SPLIT',args,{id:'wallet-id',url:'https://evil.example/'})).success,false);
+  assert.equal((await f.message('OPEN_WALLET_SPLIT',{...args,url:url.replace('zeni-wallet.vercel.app','evil.example')})).success,false);
+  assert.equal((await f.message('OPEN_WALLET_SPLIT',args)).data.receipt.title,'PRIVATE RECEIPT');
+  let resume;
+  f.deferDecrypt(new Promise(resolve => {resume=resolve;}));
+  const pending = f.message('OPEN_WALLET_SPLIT',args);
+  await new Promise(resolve=>setImmediate(resolve)); await f.message('LOCK_VAULT'); resume();
+  assert.equal((await pending).success,false);
+  assert.equal(f.transfers.length,0);
+});
 
 test('split receipt plaintext requires approval and cannot leave a wallet locked during decryption', async () => {
   const { f, p } = await connected();

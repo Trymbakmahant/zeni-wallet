@@ -6,6 +6,13 @@ mnemonic belongs in the web app. This flow is not supported by the iOS wallet.
 
 ## Two-wallet Split demo (no rollup required)
 
+For an extension-only demo, open **Home > Split bill** (or **Apps > Zeni Split**).
+Enter the bill and paying addresses, review each share, then sign and copy each
+participant's link. Extension-created links are self-contained unless you opt into
+short relay links. In the participant wallet, choose **Open a request**, paste the
+link, open the verified receipt, review the native fee and choose **Authorize & settle**.
+There is no need to visit a website. The same links also work with the web flow below.
+
 1. In both wallets, open **Receive**. Under **Private payment notes**, review
    the maximum fee and choose **Confirm & enable private notes**. If you see
    **Ready to receive**, skip setup and copy your QoreChain address. First use can require two transactions: the signing

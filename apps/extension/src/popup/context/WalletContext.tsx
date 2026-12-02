@@ -47,8 +47,8 @@ interface WalletContextType {
   activityUpdatedAt: number | null;
   refreshActivity: (options?: { force?: boolean; older?: boolean }) => Promise<void>;
   pendingApprovals: PendingApproval[];
-  activeModal: "send" | "receive" | "swap" | null;
-  openModal: (modal: "send" | "receive" | "swap" | null) => void;
+  activeModal: "send" | "receive" | "swap" | "split" | null;
+  openModal: (modal: "send" | "receive" | "swap" | "split" | null) => void;
   createWallet: (password: string, customMnemonic?: string) => Promise<{ mnemonic: string }>;
   unlock: (password: string) => Promise<void>;
   lock: () => Promise<void>;
@@ -80,7 +80,7 @@ export const WalletProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [activeAddress, setActiveAddress] = useState<string | null>(null);
   const [cosmosAddress, setCosmosAddress] = useState<string | null>(null);
   const [pqcPublicKeyHash, setPqcPublicKeyHash] = useState<string | null>(null);
-  const [activeModal, setActiveModal] = useState<"send" | "receive" | "swap" | null>(null);
+  const [activeModal, setActiveModal] = useState<WalletContextType["activeModal"]>(null);
   const [pendingApprovals, setPendingApprovals] = useState<PendingApproval[]>([]);
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityError, setActivityError] = useState<string | null>(null);
