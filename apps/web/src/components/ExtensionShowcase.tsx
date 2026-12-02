@@ -1,9 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Button } from '@ui-sdk/react/button';
-import { ArrowDownLeft, ArrowDownUp, ArrowUpRight, BatteryFull, Check, ChevronDown, Clock3, Globe, Layers3, LockKeyhole, Mail, Receipt, Settings2, ShieldCheck, Signal, Wallet, Wifi, X } from 'lucide-react';
+import { ArrowDownLeft, ArrowDownUp, ArrowUpRight, BatteryFull, Check, ChevronDown, Clock3, Layers3, LockKeyhole, Mail, Receipt, Settings2, Signal, Wallet, Wifi, X } from 'lucide-react';
 import './extension-showcase.css';
-
-type Decision = 'approved' | 'rejected' | null;
 
 function Token({ symbol }: { symbol: string }) {
   return <span aria-hidden="true" className={`showcase-token showcase-token-${symbol.toLowerCase()}`}>{symbol === 'QOR' ? 'Q' : symbol === 'fUSD' ? '$' : symbol === 'fETH' ? '♦' : '₿'}</span>;
@@ -43,26 +41,13 @@ function SwapScreen() {
   </Screen>;
 }
 
-function ApprovalScreen({ decision, onDecision }: { decision: Decision; onDecision: (value: Decision) => void }) {
-  return <Screen title="Review request" active="wallet">
-    <div className="showcase-request-origin"><span><Globe size={18} /></span><div><strong>Zeni Vault Lab</strong><small>zeni-wallet.vercel.app</small></div></div>
-    <div className="showcase-request-heading">Contract transaction <span>9800</span></div>
-    <div className="showcase-request-summary"><span className="showcase-field-label">Contract / destination · deposit()</span><code>0x2836…D29fC1</code><p><span>QOR sent</span><strong>0.01 QOR</strong></p><p><span>Maximum fee</span><strong>0.093755 QOR</strong></p><small>Example fee, including authorization setup.</small></div>
-    <div className="showcase-request-note"><ShieldCheck size={14} /><span>You review the amount and setup fees before signing.</span></div>
-    <div className="showcase-approval-actions"><Button className="showcase-secondary" onClick={() => onDecision('rejected')}><X size={13} />Reject demo</Button><Button className="showcase-primary" onClick={() => onDecision('approved')}><Check size={13} />Approve demo</Button></div>
-    <p className="showcase-status" role="status">{decision === 'approved' ? 'Demo approved. See the Activity preview. Nothing was signed or sent.' : decision === 'rejected' ? 'Demo rejected. Nothing was signed or sent.' : 'Try either choice. This is a simulation.'}</p>
-    {decision && <Button className="showcase-reset" onClick={() => onDecision(null)}>Reset preview</Button>}
-  </Screen>;
-}
-
-function ActivityScreen({ decision }: { decision: Decision }) {
+function ActivityScreen() {
   const items = [
-    ...(decision ? [{ title: 'Approval preview', detail: 'Just now · simulation', amount: '0.01 QOR', status: decision === 'approved' ? 'Simulated' : 'Rejected', icon: ShieldCheck }] : []),
     { title: 'Received QOR', detail: 'Today · 10:42', amount: '+100 QOR', status: 'Confirmed', icon: ArrowDownLeft },
     { title: 'Swapped tokens', detail: 'Today · 10:38', amount: 'QOR → fUSD', status: 'Confirmed', icon: ArrowDownUp },
     { title: 'Sent QOR', detail: 'Today · 10:32', amount: '−0.25 QOR', status: 'Pending', icon: ArrowUpRight },
     { title: 'Contract call', detail: 'Yesterday · 18:20', amount: '0.01 QOR', status: 'Confirmed', icon: Layers3 },
-  ].slice(0, 4);
+  ];
   return <Screen title="Activity" active="activity">
     <div className="showcase-activity-heading"><strong>Your recent moves</strong><span>Sample history</span></div>
     <div className="showcase-activity-list" aria-live="polite">{items.map(({ icon: Icon, ...item }) => <div className="showcase-activity-item" key={item.title}><span className="showcase-activity-icon"><Icon size={16} /></span><div><strong>{item.title}</strong><small>{item.detail}</small><span className={`showcase-tx-status ${item.status === 'Pending' ? 'is-pending' : item.status === 'Rejected' ? 'is-rejected' : ''}`}>{item.status === 'Pending' ? <Clock3 size={9} /> : item.status === 'Rejected' ? <X size={9} /> : <Check size={9} />}{item.status}</span></div><b>{item.amount}</b></div>)}</div>
@@ -93,14 +78,12 @@ function EnvelopeScreen() {
 const chapters = [
   ['assets', 'Dashboard', 'Every asset.', 'One home.', 'Your tokens and balances, together.'],
   ['swap', 'Swap', 'Your tokens.', 'Your terms.', 'Review the quote. Set your minimum.'],
-  ['approve', 'Approval', 'Your call.', 'Every time.', 'Every request needs your approval.'],
   ['activity', 'Activity', 'Every move.', 'In the open.', 'Follow what happened after you signed.'],
   ['split', 'Zeni Split', 'One bill.', 'Three shares.', 'Give each friend a private receipt and a request for their share.'],
   ['envelope', 'Encrypted envelope', 'Public payment.', 'Private words.', 'Send context with a payment without putting the note itself on the explorer.'],
 ] as const;
 
 export function ExtensionShowcase() {
-  const [decision, setDecision] = useState<Decision>(null);
   const [active, setActive] = useState(0);
   const deck = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -119,13 +102,13 @@ export function ExtensionShowcase() {
     window.addEventListener('resize', schedule);
     return () => { cancelAnimationFrame(frame); window.removeEventListener('scroll', schedule); window.removeEventListener('resize', schedule); };
   }, []);
-  const screens = [<DashboardScreen />, <SwapScreen />, <ApprovalScreen decision={decision} onDecision={setDecision} />, <ActivityScreen decision={decision} />, <SplitScreen />, <EnvelopeScreen />];
+  const screens = [<DashboardScreen />, <SwapScreen />, <ActivityScreen />, <SplitScreen />, <EnvelopeScreen />];
   return <section id="extension-preview-section" className="extension-showcase" aria-labelledby="extension-showcase-title">
     <div className="extension-showcase-inner">
-      <header className="extension-showcase-heading"><div><span className="eyebrow">A closer look</span><h2 id="extension-showcase-title">Your wallet.<br />Every step in view.</h2></div><p>Scroll through six wallet views, or jump to a feature. Try the previews with sample data. Nothing is signed or sent.</p></header>
+      <header className="extension-showcase-heading"><div><span className="eyebrow">A closer look</span><h2 id="extension-showcase-title">Your wallet.<br />Every step in view.</h2></div><p>Scroll through the wallet views, or jump to a feature. Try the previews with sample data. Nothing is signed or sent.</p></header>
       <div className="tour-layout">
         <nav className="tour-index" aria-label="Wallet preview chapters">
-          <span className="tour-counter">FIELD GUIDE <b>{String(active + 1).padStart(2,'0')} / 06</b></span>
+          <span className="tour-counter">FIELD GUIDE <b>{String(active + 1).padStart(2,'0')} / {String(chapters.length).padStart(2,'0')}</b></span>
           {chapters.map(([id,label], i) => <a key={id} href={`#tour-${id}`} aria-current={i === active ? 'step' : undefined}><small>0{i + 1}</small>{label}</a>)}
         </nav>
         <div className="tour-stack" ref={deck}>
