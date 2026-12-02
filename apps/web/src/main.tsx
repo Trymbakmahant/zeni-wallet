@@ -9,7 +9,8 @@ const DocsPage = lazy(() => import("./docs/DocsPage").then(module => ({ default:
 const VaultPage = lazy(() => import("./vault/VaultPage").then(module => ({ default: module.VaultPage })));
 const NotFoundPage = lazy(() => import("./NotFoundPage").then(module => ({ default: module.NotFoundPage })));
 const path = window.location.pathname.replace(/\/+$/, "");
-const Page = path === "/vault" ? VaultPage : path === "/docs" ? DocsPage : path === "" || path === "/index.html" ? App : NotFoundPage;
+const SplitPage = lazy(() => import("./SplitPage").then(module => ({ default: module.SplitPage })));
+const Page = path === "/split" || path === "/pay" ? SplitPage : path === "/vault" ? VaultPage : path === "/docs" ? DocsPage : path === "" || path === "/index.html" ? App : NotFoundPage;
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

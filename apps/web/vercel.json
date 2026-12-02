@@ -1,6 +1,10 @@
 {
   "cleanUrls": true,
   "rewrites": [
+    { "source": "/split", "destination": "/" },
+    { "source": "/pay", "destination": "/" },
+    { "source": "/split/", "destination": "/" },
+    { "source": "/pay/", "destination": "/" },
     {
       "source": "/privacy",
       "destination": "/privacy.html"
