@@ -1,6 +1,6 @@
 # Zeni encrypted relay
 
-A dependency-free Node 22+ HTTP mailbox service for the Zeni mobile wallet and browser SDK. It forwards authenticated ciphertext; it does not sign transactions, handle wallet keys, pay gas, or index transaction history.
+A Node 22+ HTTP mailbox service for the Zeni mobile wallet and browser SDK. It forwards encrypted packets; it does not sign transactions, handle wallet keys, pay gas, or index chain transactions.
 
 Development from the repository root:
 
@@ -41,6 +41,8 @@ API:
 Retention: packet rows persist across relay restarts, without automatic expiry. Anyone with the digest can retrieve the encrypted envelope, including its public sender, recipient, and payment context. Never log bodies, database credentials or private keys. Deleting a row or losing backups breaks future retrieval. Set database spending/storage alerts, backups, and trusted ingress rate limits before a public launch; browser origins alone do not authenticate uploads. A verified upload can remain even if the subsequent payment fails.
 
 ### Pairing API
+
+Split history activation: apply `split-history.sql` after `notes.sql` in the relay's Supabase project. Deploy the updated relay with dependencies installed and allow the exact client origins, including `https://ios.zeni-wallet.app`. Check delivery between two test accounts before announcing hosted inbox availability. No prior links are automatically imported. The inbox lists the latest 50 sent/received requests (not proof of payment). The relay sees both addresses, timestamps and public settlement terms, not the receipt text. Reads and batch indexing require a single-use, account-bound typed signature. Recipients still verify the registered ML-DSA-87 signature and decrypt locally before payment. If indexing cannot be confirmed, clients retain matching self-contained links rather than issuing a second bill.
 
 - `POST /v1/sessions` with browser Origin and `{name}`: returns session ID plus separate browser/wallet pairing credentials.
 - `GET /v1/sessions/:id`: authenticated site metadata and expiry.

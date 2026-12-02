@@ -2,6 +2,7 @@ import http from 'node:http';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { digestOf, supabaseNotes, validPacket } from './note-store.mjs';
+import { splitInbox } from './split-inbox.mjs';
 
 const hash = value => createHash('sha256').update(value).digest();
 const secret = () => randomBytes(32).toString('base64url');
@@ -11,9 +12,9 @@ const validOrigin = value => {
 };
 
 /** Ephemeral, single-instance encrypted mailbox. The relay never receives the encryption key. */
-export function createRelay({ allowedOrigins = [], noteStore = null, handleRegistry = '', maxSessions = 1000, pairingTTL = 300000, sessionTTL = 3600000, now = Date.now, rateLimit = 2400 } = {}) {
-  if (handleRegistry && !/^https:\/\/[a-z0-9.-]+(?:\/[a-zA-Z0-9_/-]*)?$/.test(handleRegistry)) throw new Error('Invalid QoreX registry URL');
+export function createRelay({ allowedOrigins = [], noteStore = null, maxSessions = 1000, pairingTTL = 300000, sessionTTL = 3600000, now = Date.now, rateLimit = 2400 } = {}) {
   const sessions = new Map(), rates = new Map();
+  const inbox = splitInbox(noteStore, now);
   const allowed = origin => validOrigin(origin) && (!allowedOrigins.length || allowedOrigins.includes(origin));
   const cleanup = () => {
     for (const [id, session] of sessions) if (session.expiresAt <= now()) sessions.delete(id);
@@ -27,9 +28,9 @@ export function createRelay({ allowedOrigins = [], noteStore = null, handleRegis
     const reply = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)); };
     const origin = req.headers.origin;
     const notePath = /^\/v1\/notes\/(0x[0-9a-f]{64})$/.exec(req.url);
-    const handlePath = /^\/v1\/handles\/resolve\/([a-z0-9_]{3,20})$/.exec(req.url);
+    const splitPath = /^\/v1\/split\/(challenge|history|send)$/.exec(req.url);
     if (origin) {
-      const extensionAllowed = (notePath || handlePath) && /^chrome-extension:\/\/[a-p]{32}$/.test(origin) && allowedOrigins.includes(origin);
+      const extensionAllowed = (notePath || splitPath) && /^chrome-extension:\/\/[a-p]{32}$/.test(origin) && allowedOrigins.includes(origin);
       if (!allowed(origin) && !extensionAllowed) return reply(403, { error: 'Origin is not allowed' });
       res.setHeader('Access-Control-Allow-Origin', origin); res.setHeader('Vary', 'Origin');
     }
@@ -55,20 +56,11 @@ export function createRelay({ allowedOrigins = [], noteStore = null, handleRegis
       return JSON.parse(Buffer.concat(chunks).toString('utf8'));
     };
     try {
-      if (handlePath) {
-        if (req.method !== 'GET') return reply(405, { error: 'Read-only lookup' });
-        if (!handleRegistry) return reply(503, { error: 'Handle registry unavailable' });
-        try {
-          const upstream = await fetch(`${handleRegistry.replace(/\/$/, '')}/resolve/${handlePath[1]}`, { redirect: 'error', signal: AbortSignal.timeout(8000) });
-          if (upstream.status === 404) return reply(404, {});
-          if (!upstream.ok || !upstream.body) return reply(503, {});
-          const chunks = []; let size = 0;
-          for await (const chunk of upstream.body) {
-            if ((size += chunk.length) > 16384) return reply(502, {});
-            chunks.push(chunk);
-          }
-          return reply(200, { record: JSON.parse(Buffer.concat(chunks)).record });
-        } catch { return reply(503, { error: 'Handle registry unavailable' }); }
+      if (splitPath) {
+        if (!origin || req.method !== 'POST') return reply(403,{});
+        rate.splitCalls = (rate.splitCalls || 0) + 1;
+        if (rate.splitCalls > 120) return reply(429,{});
+        return await inbox(splitPath[1],await body(),reply);
       }
       if (notePath) {
         if (!noteStore) return reply(503, { error: 'Note storage unavailable' });
@@ -153,7 +145,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const port = Number(process.env.PORT || 8787);
   const allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
   if (process.env.NODE_ENV === 'production' && !allowedOrigins.length) throw new Error('Set ALLOWED_ORIGINS for production');
-  const server = createRelay({ allowedOrigins, handleRegistry: process.env.QOREX_HANDLE_REGISTRY_URL, noteStore: supabaseNotes(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY) });
+  const server = createRelay({ allowedOrigins, noteStore: supabaseNotes(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY) });
   server.listen(port, process.env.HOST || '127.0.0.1', () => console.log(`Zeni relay listening on port ${port}`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { server.close(); server.closeIdleConnections(); });
 }

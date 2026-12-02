@@ -61,11 +61,11 @@ test('creation requires an allowed Origin; session credentials enforce role sepa
   assert.equal(info.dappToken, undefined);
 });
 
-test('handle lookup is read-only and fails closed without a configured registry', async t => {
+test('removed handle proxy is not a relay route', async t => {
   const { api } = await fixture(t);
   const path = '/v1/handles/resolve/ravi';
-  assert.equal((await api(path)).status, 503);
-  assert.equal((await api(path, 'POST', { handle: 'ravi' })).status, 405);
+  assert.equal((await api(path)).status, 404);
+  assert.equal((await api(path, 'POST', { handle: 'ravi' })).status, 404);
   assert.equal((await api(path, 'GET', undefined, undefined, 'https://other.example')).status, 403);
   assert.equal((await api('/v1/handles/resolve/ravi?destination=elsewhere')).status, 404);
 });

@@ -10,6 +10,7 @@
     "prove": "node script/prove-features.mjs"
   },
   "dependencies": {
+    "@openzeppelin/contracts": "5.4.0",
     "@qorechain/pqc": "^0.2.3",
     "ethers": "^6.13.0"
   }

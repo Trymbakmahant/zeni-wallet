@@ -2,7 +2,7 @@ import { formatUnits, hexlify, parseUnits } from "ethers";
 import { derivePqcKeypair, type DerivedAccountKeys } from "../crypto/derivation.js";
 import { nativeAddress, openNote, registeredSigner, sealNote } from "../crypto/notes.js";
 
-export interface SplitDraft { title: string; breakdown: string; total: string; participants: string[] }
+export interface SplitDraft { title: string; breakdown: string; total: string; participants: string[]; organizer?: string }
 export interface SplitLink { splitId: string; amount: string; recipient: string; packet: string }
 export type SplitIntent = { kind: "createSplit"; draft: SplitDraft } | { kind: "openSplit"; link: SplitLink };
 
@@ -35,7 +35,9 @@ export function validateSplit(method: string, params: unknown): SplitIntent {
     const units = amount(x.total);
     if (typeof x.title !== "string" || !x.title.trim() || x.title.length > 120 || typeof x.breakdown !== "string" || new TextEncoder().encode(x.breakdown).length > 2200) throw new Error("Enter a title (120 characters) and receipt details (up to 2200 bytes).");
     if (!Array.isArray(x.participants) || x.participants.length < 1 || x.participants.length > 16 || new Set(x.participants).size !== x.participants.length || units < BigInt(x.participants.length)) throw new Error("Use 1–16 distinct participants with at least one micro-QOR each.");
-    return { kind: "createSplit", draft: { title: x.title.trim(), breakdown: x.breakdown, total: formatUnits(units, 6), participants: x.participants.map(nativeAddress) } };
+    const participants = x.participants.map(nativeAddress);
+    if (x.organizer !== undefined && (x.organizer !== participants[0] || participants.length < 2)) throw new Error("Include your wallet and at least one friend.");
+    return { kind: "createSplit", draft: { title: x.title.trim(), breakdown: x.breakdown, total: formatUnits(units, 6), participants, ...(x.organizer === undefined ? {} : { organizer: x.organizer }) } };
   }
   if (method !== "zeni_openSplit" || typeof x.splitId !== "string" || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(x.splitId) || typeof x.packet !== "string" || x.packet.length > 16000) throw new Error("Malformed payment link.");
   const normalized = formatUnits(amount(x.amount), 6);
@@ -49,6 +51,7 @@ export function splitShares(draft: SplitDraft) {
 }
 
 export async function createSplit(account: DerivedAccountKeys, draft: SplitDraft, check: () => void, fetchImpl: typeof fetch = fetch) {
+  if (draft.organizer !== undefined && draft.organizer !== account.cosmosAddress) throw new Error("Bill owner changed. Review the split again.");
   const registered = await registeredSigner(account.cosmosAddress, fetchImpl);
   const signer = derivePqcKeypair(account);
   try { if (hexlify(registered) !== hexlify(signer.publicKey)) throw new Error("The bill owner's registered signing key does not match this wallet."); }
@@ -56,6 +59,7 @@ export async function createSplit(account: DerivedAccountKeys, draft: SplitDraft
   const splitId = crypto.randomUUID(), links = [];
   const receipt = JSON.stringify({ title: draft.title, breakdown: draft.breakdown, total: draft.total, count: draft.participants.length });
   for (const share of splitShares(draft)) {
+    if (share.payer === draft.organizer) continue;
     check();
     const packet = await sealNote(account, share.payer, "split", `${splitId}:${share.amount}`, receipt, fetchImpl);
     links.push({ ...share, splitId, recipient: account.cosmosAddress, packet });

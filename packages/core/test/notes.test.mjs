@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { encodeBase64, sha256, toUtf8Bytes } from 'ethers';
 import { createSplit, deriveAccountKeys, deriveKemKeypair, derivePqcKeypair, NOTE_POST, openNote, openSplit, parseAccountActivity, sealNote, validateSplit } from '../dist/index.js';
-import { deliverPacket, retrievePacket } from '../dist/index.js';
+import { deliverPacket, retrievePacket, splitShares, deliverSplitRequests, readSplitHistory, historyLink, parseSplitUrl } from '../dist/index.js';
 import { createRelay } from '../../../apps/relay/src/server.mjs';
 
 const phrase = 'test test test test test test test test test test test junk';
@@ -17,6 +17,42 @@ function registry(url) {
     public_key: encodeBase64((kem ? deriveKemKeypair(account) : derivePqcKeypair(account)).publicKey),
   } } : { found: false }));
 }
+
+test('Split inbox delivers only to the participants, rejects impersonation, and opens the encrypted receipt', async t => {
+  const packets = new Map(), rows = new Map();
+  const server = createRelay({allowedOrigins:['https://wallet.example'],noteStore:{
+    put:async(k,v)=>packets.set(k,v), get:async k=>packets.get(k) ?? null,
+    indexSplits:async batch=>batch.forEach(({split_id,...r})=>rows.set(r.digest,{...r,splitId:split_id,createdAt:new Date().toISOString()})),
+    history:async addr=>[...rows.values()].filter(r=>r.sender===addr || r.payer===addr)
+  }});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const transport=(url,init)=>fetch(`http://127.0.0.1:${server.address().port}${new URL(url).pathname}`,{...init,headers:{...init.headers,Origin:'https://wallet.example'}});
+  const check=()=>{};
+  const links=await createSplit(owner,{title:'Private dinner',breakdown:text,total:'8',participants:[owner.cosmosAddress,alice.cosmosAddress],organizer:owner.cosmosAddress},check,registry);
+  await deliverSplitRequests(owner,links,check,transport);
+  const [row]=await readSplitHistory(alice,check,transport);
+  assert.equal(row.amount,'4.0');
+  assert.deepEqual(await readSplitHistory(owner,check,transport),[row]);
+  assert.deepEqual(await readSplitHistory(bob,check,transport),[]);
+  await assert.rejects(readSplitHistory({...bob,cosmosAddress:alice.cosmosAddress},check,transport));
+  const link=parseSplitUrl(historyLink(row));link.packet=await retrievePacket(row.digest,transport);
+  assert.equal((await openSplit(alice,link,registry)).title,'Private dinner');
+  await assert.rejects(openSplit(bob,link,registry));
+});
+
+test('organizer counts toward the bill but only friends receive requests', async () => {
+  const draft = {title:'Dinner', breakdown:'', total:'10', organizer:owner.cosmosAddress, participants:[owner.cosmosAddress, alice.cosmosAddress]};
+  assert.deepEqual(splitShares(draft).map(s => s.amount), ['5.0','5.0']);
+  draft.participants.push(bob.cosmosAddress);
+  const { draft: checked } = validateSplit('zeni_createSplit', [draft]);
+  assert.deepEqual(splitShares(checked).map(s => s.amount), ['3.333334','3.333333','3.333333']);
+  const links = await createSplit(owner, checked, () => {}, registry);
+  assert.deepEqual(links.map(l => l.payer), draft.participants.slice(1));
+  assert.ok(links.every(l => l.amount === '3.333333'));
+  assert.equal((await openSplit(alice, links[0], registry)).count, 3);
+  await assert.rejects(createSplit(alice, checked, () => {}, registry), /owner changed/);
+});
 
 test('relayed Split packets and native payment receipts open without local sender state', async t => {
   const db = new Map(), origin = 'https://split.example';

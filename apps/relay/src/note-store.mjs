@@ -20,13 +20,21 @@ export function supabaseNotes(base, key, transport = fetch) {
   if (!base && !key) return null;
   if (!base || !key || new URL(base).protocol !== 'https:') throw new Error('Configure HTTPS SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY together.');
   const endpoint = new URL('/rest/v1/zeni_note_packets', base);
-  async function request(query, init) {
-    const res = await transport(endpoint.href + query, { ...init, redirect: 'error', signal: AbortSignal.timeout(8000),
+  async function request(query, init, table = endpoint) {
+    const res = await transport(table.href + query, { ...init, redirect: 'error', signal: AbortSignal.timeout(8000),
       headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...init.headers } });
     if (!res.ok) throw new Error('Storage unavailable');
     return res;
   }
   return {
+    async indexSplits(rows) {
+      await request('?on_conflict=digest',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},body:JSON.stringify(rows)},new URL('zeni_split_history',endpoint));
+    },
+    async history(account) {
+      const result = await request(`?or=(sender.eq.${account},payer.eq.${account})&select=digest,sender,payer,splitId:split_id,amount,createdAt:created_at&order=created_at.desc,digest.desc&limit=50`,
+        {method:'GET'},new URL('zeni_split_history',endpoint));
+      return result.json();
+    },
     async put(digest, packet) {
       await request('?on_conflict=digest', { method: 'POST', headers: { Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify({ digest, packet }) });
     },

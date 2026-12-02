@@ -19,7 +19,8 @@ export * from "./rpc/sessions.js";
 
 export * from "./rpc/activity.js";
 export * from "./rpc/note-relay.js";
-export * from "./rpc/handles.js";
+export * from "./rpc/zeni-id.js";
+export * from "./rpc/split-history.js";
 
 // Raw ML-DSA-87 primitives for built-in tools (e.g. Zeni Stamp).
 export { pqcSign, pqcVerify, signAuthenticatorLinkSecp256k1 } from "@qorechain/sdk";
