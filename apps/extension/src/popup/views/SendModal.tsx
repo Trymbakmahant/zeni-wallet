@@ -33,18 +33,14 @@ export const SendModal: React.FC = () => {
       setError("Enter an amount greater than zero.");
       return;
     }
-    if (selectedToken !== "QOR" && parseFloat(amount) > parseFloat(activeToken.balance)) {
-      setError("Insufficient balance");
-      return;
-    }
 
     setIsSubmitting(true);
     setError(null);
 
     try {
-      if (selectedToken === "QOR" && !quote) {
+      if (!quote) {
         const reviewed = await new Promise<QorTransferQuote>((resolve, reject) => {
-          chrome.runtime.sendMessage({ type: "PREPARE_QOR_TRANSFER", to: recipient.trim(), amount, note }, (response) => {
+          chrome.runtime.sendMessage({ type: "PREPARE_QOR_TRANSFER", to: recipient.trim(), amount, note, token: selectedToken }, (response) => {
             if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
             if (!response?.success) return reject(new Error(response?.error || "Could not prepare transfer"));
             resolve(response.data);
@@ -84,7 +80,7 @@ export const SendModal: React.FC = () => {
             </div>
 
             <div className="flex-1 overflow-y-auto py-3 space-y-1.5 pr-0.5">
-              {tokens.filter((token) => token.symbol === "QOR").map((token) => {
+              {tokens.map((token) => {
                 const isSelected = selectedToken === token.symbol;
 
                 return (
@@ -150,7 +146,7 @@ export const SendModal: React.FC = () => {
               </p>
             </div>
             <div className="text-[11px] text-[#E06341] bg-[#E06341]/10 px-3 py-1 rounded-full border border-[#E06341]/25 font-mono">
-              {selectedToken === "QOR" ? "Transfer signed with hybrid PQC" : "Demo transfer"}
+              Transfer signed with hybrid PQC
             </div>
 
             <div className="pt-2 w-full flex flex-col gap-2">
@@ -227,13 +223,12 @@ export const SendModal: React.FC = () => {
                     disabled={isSubmitting || !!quote}
                     onClick={async () => {
                       if (note) { setError("Enter an exact amount for a confidential transfer."); return; }
-                      if (selectedToken !== "QOR") { setAmount(activeToken.balance); return; }
                       if (!recipient.trim()) { setError("Enter the recipient before calculating the maximum."); return; }
                       setIsSubmitting(true);
                       setError(null);
                       try {
                         const reviewed = await new Promise<QorTransferQuote>((resolve, reject) => {
-                          chrome.runtime.sendMessage({ type: "PREPARE_QOR_TRANSFER", to: recipient.trim(), amount: "MAX" }, (response) => {
+                          chrome.runtime.sendMessage({ type: "PREPARE_QOR_TRANSFER", to: recipient.trim(), amount: "MAX", token: selectedToken }, (response) => {
                             if (chrome.runtime.lastError) return reject(new Error(chrome.runtime.lastError.message));
                             if (!response?.success) return reject(new Error(response?.error || "Could not calculate maximum"));
                             resolve(response.data);
@@ -282,17 +277,17 @@ export const SendModal: React.FC = () => {
                 <span>{quote ? "Maximum Network Fees" : "Network Gas Fee"}</span>
               </div>
               <div className="text-right font-mono">
-                <span className="font-semibold text-white">{quote ? `${quote.maxNetworkFee} QOR` : selectedToken === "QOR" ? "Calculated on review" : "~0.0030 QOR"}</span>
+                <span className="font-semibold text-white">{quote ? `${quote.maxNetworkFee} QOR` : "Paid in QOR · calculated on review"}</span>
               </div>
             </div>
 
             {quote && (
               <div className="p-3 rounded-xl bg-[#141418] border border-[#E06341]/40 text-xs text-zinc-300 space-y-2">
-                <p className="font-semibold text-white">Authorize {quote.amount} QOR to {quote.to.slice(0, 8)}…{quote.to.slice(-6)}</p>
+                <p className="font-semibold text-white">Authorize {quote.amount} {quote.token} to {quote.to.slice(0, 8)}…{quote.to.slice(-6)}</p>
                 <p>The transfer itself is signed with your classical and post-quantum keys. Native recipient: <span className="break-all">{quote.nativeTo}</span></p>
                 {quote.registrationRequired && <p>First-time setup registers your post-quantum key using your classical key and proof of possession; the transfer is hybrid signed.</p>}
                 <p>Setup fees are included above and remain charged if a later step fails. Actual fees are calculated before signing.</p>
-                {quote.note && <p>{quote.note.inbox ? `Includes ${formatUnits(quote.note.dataFeeUqor, 6)} QOR to publish the ciphertext on-chain.` : "After approval, Zeni stores the encrypted packet on its relay and checks delivery before sending QOR. Only the fingerprint goes on-chain. The recipient opens the note in Activity."}</p>}
+                {quote.note && <p>{quote.note.inbox ? `Includes ${formatUnits(quote.note.dataFeeUqor, 6)} QOR to publish the ciphertext on-chain.` : "Zeni checks encrypted delivery before sending the payment. Only the fingerprint goes on-chain. The recipient opens the note in Activity."}</p>}
                 <button type="button" disabled={isSubmitting} onClick={() => setQuote(null)} className="text-[#E06341]">Edit transfer</button>
               </div>
             )}
@@ -309,7 +304,7 @@ export const SendModal: React.FC = () => {
                 ) : (
                   <>
                     <ShieldCheck className="w-4 h-4" />
-                    <span>{selectedToken === "QOR" ? quote ? "Authorize & Send" : "Review Transfer" : "Confirm Send"}</span>
+                    <span>{quote ? "Authorize & Send" : "Review Transfer"}</span>
                   </>
                 )}
               </button>

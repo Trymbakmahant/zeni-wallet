@@ -96,10 +96,10 @@ function fixture() {
       }
     },
     QorTransferClient: class {
-      async prepare(account, to, amount) {
+      async prepare(account, to, amount, note, inbox, token = 'QOR') {
         if (prepareGate) await prepareGate;
         prepared++;
-        return { id: `quote-${prepared}`, from: account.classicalAddress, to, amount, value: ethers.parseEther(amount).toString(), expiresAt: now + 120000, maxNetworkFee: '0.01', kind: 'native-qor', nativeTo: 'qor1mock', amountUqor: '1000000' };
+        return { id: `quote-${prepared}`, token, from: account.classicalAddress, to, amount, value: ethers.parseEther(amount).toString(), expiresAt: now + 120000, maxNetworkFee: '0.01', kind: 'native-qor', nativeTo: 'qor1mock', amountUnits: '1000000' };
       }
       async send(account, quote, guard, observeRegistration, observeTransfer) {
         if (sendGate) await sendGate;

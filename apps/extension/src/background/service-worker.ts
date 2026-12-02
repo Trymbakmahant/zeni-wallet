@@ -899,7 +899,7 @@ class BackgroundController {
         if (!active) throw new Error("Wallet is locked");
         if (this.transferInProgress) throw new Error("A transfer is already in progress.");
         const inbox = typeof __ZENI_NOTE_INBOX__ === "string" && __ZENI_NOTE_INBOX__ ? __ZENI_NOTE_INBOX__ : undefined;
-        const quote = await new QorTransferClient(this.client.provider).prepare(active, message.to, message.amount, message.note, inbox);
+        const quote = await new QorTransferClient(this.client.provider).prepare(active, message.to, message.amount, message.note, inbox, message.token);
         if (this.getActiveAccount() !== active) throw new Error("Wallet locked or account changed. Review again.");
         this.transferQuotes.clear();
         this.transferQuotes.set(quote.id, quote);
@@ -910,7 +910,6 @@ class BackgroundController {
         assertApproval();
         // Broadcasts token transfer to QoreChain Testnet
         const { to, amount, token } = message;
-        if (token !== "QOR") throw new Error("Only QOR transfers are supported in this release.");
         const active = this.getActiveAccount();
         if (!active) throw new Error("Wallet is locked");
 
@@ -930,7 +929,7 @@ class BackgroundController {
         {
           try {
             const quote = this.transferQuotes.get(message.quoteId);
-            if (!quote || quote.from !== active.classicalAddress || quote.to !== target || quote.value !== parseEther(amount.toString()).toString()) {
+            if (!quote || quote.token !== token || quote.from !== active.classicalAddress || quote.to !== target || quote.value !== parseEther(amount.toString()).toString()) {
               throw new Error("Review the native QOR transfer and its fee limits before confirming.");
             }
             if (this.transferInProgress) throw new Error("A transfer is already in progress.");
@@ -952,7 +951,7 @@ class BackgroundController {
                 const hash = update.hash;
                 await this.writeActivity((history) => [{
                   hash, type: "SEND", nativeChain: true, account: active.cosmosAddress, to: quote.to,
-                  amount: quote.amount, token: "QOR", timestamp: history.find(item => item.hash === hash)?.timestamp || Date.now(), status: update.status,
+                  amount: quote.amount, token: quote.token, timestamp: history.find(item => item.hash === hash)?.timestamp || Date.now(), status: update.status,
                   gasCost: `${ethers.formatUnits(update.feeUqor, 6)} QOR`, error: update.error,
                 }, ...history.filter(item => item.hash !== hash)]);
               });
