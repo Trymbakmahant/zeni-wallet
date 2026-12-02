@@ -5,8 +5,16 @@
 .deck-bar > span,.deck-script > small,.deck-screen > small { font: 11px/1.4 'Geist Mono',monospace; letter-spacing: .035em; color: #755847; }
 .deck-bar a span { color: #826e5e; font-weight: 400; }
 .zeni-deck .deck-stage { --phone-height: clamp(322px, 49svh, 470px); padding: 16px 0; }
+.zeni-deck .deck-stage:not(:has(.deck-windowbar)) { --phone-height: clamp(450px, 64svh, 680px); }
+.deck-stage .wallet-handset:not(:has(.deck-windowbar)) { container-type: inline-size; }
+.deck-stage .wallet-handset:not(:has(.deck-windowbar)) .deck-feature strong { font-size: clamp(28px, 15cqi, 46px); }
+.deck-stage .wallet-handset:not(:has(.deck-windowbar)) .deck-screen dd { font-size: clamp(15px, 6cqi, 19px); }
 .deck-screen { display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; padding: 14px 0 5px; }
 .deck-screen > small { font-size: 9px; }
+.deck-windowbar { display: flex; justify-content: space-between; align-items: center; padding: 4px 3px 7px; border-bottom: 1px solid #dbcbbf; font: 10px/1.2 'Geist Mono',monospace; }
+.deck-windowbar span { color: #b95c36; font-size: 8px; }
+.deck-stage .wallet-handset:has(.deck-windowbar) { border-radius: 14px; border-width: 3px; }
+.deck-stage:has(.deck-windowbar) { --phone-width: min(53vw, 270px); }
 .deck-feature { flex: 1; padding: 12px; display: flex; flex-direction: column; justify-content: flex-end; gap: 5px; border-radius: 18px 28px 8px 14px; background: #ffd6b2; }
 .deck-feature span,.deck-screen dt { font-size: 10px; color: #695341; }
 .deck-feature strong { font-size: clamp(21px, 2.4vw, 34px); line-height: 1.02; letter-spacing: -.055em; font-weight: 550; }
@@ -28,10 +36,21 @@
 .zeni-deck aside:not([hidden]) { border-left: 2px solid #bf4b25; background: #f5ebdf; padding: 12px 16px; margin-top: 12px; }
 .deck-links a { text-decoration: underline; text-underline-offset: 4px; padding-left: 0; }
 .zeni-deck :is(a,button,select):focus-visible { outline: 2px solid #ad431f; outline-offset: 3px; }
+/* Leave an uninterrupted portrait strip for the presenter's phone recording. */
+@media (min-width: 960px) and (orientation: landscape) {
+  .zeni-deck {
+    --recording-width: min(24vw, 44svh);
+    --outer-margin: max(3vw, calc((100vw - 1640px) / 2));
+    padding-inline: var(--outer-margin) calc(var(--outer-margin) + var(--recording-width) + 24px);
+  }
+  .zeni-deck .deck-stage { container-type: inline-size; }
+  .zeni-deck .wallet-words { font-size: min(10.5cqi, 132px); }
+}
 @media (max-width: 740px) {
   .zeni-deck { padding: 12px 16px 24px; }
   .deck-bar > span { max-width: 18ch; text-align: right; }
   .zeni-deck .deck-stage { --phone-height: 324px; gap: 8px; }
+  .zeni-deck .deck-stage:not(:has(.deck-windowbar)) { --phone-height: clamp(420px, 60svh, 560px); }
   .zeni-deck .wallet-words { font-size: 44px; }
   .deck-script { grid-template-columns: 1fr; gap: 6px; }
   .deck-nav { gap: 5px; }
