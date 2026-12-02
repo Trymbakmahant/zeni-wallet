@@ -1,5 +1,5 @@
 import { ethers, parseEther } from "ethers";
-import { QORECHAIN_CONFIG } from "../account/constants.js";
+import { AMM_ASSETS, QORECHAIN_CONFIG, transferNoteContext, type AmmAsset } from "../account/constants.js";
 import { bank, msg, recommendedGasPriceUqor } from "@qorechain/sdk";
 import { deriveKemKeypair, lookupKem, sealNote } from "../crypto/notes.js";
 import { bech32ToEvmAddress, evmToBech32Address, type DerivedAccountKeys } from "../crypto/derivation.js";
@@ -15,7 +15,8 @@ export interface QorTransferQuote {
   to: string;
   nativeTo: string;
   amount: string;
-  amountUqor: string;
+  token: AmmAsset;
+  amountUnits: string;
   value: string;
   registrationRequired: boolean;
   setupGasPrice: string;
@@ -27,9 +28,10 @@ export interface QorTransferQuote {
 
 /** Registration is a one-time bootstrap; the bank transfer itself is always hybrid signed. */
 export class QorTransferClient extends NativeTransactionClient {
-  private async balance(account: DerivedAccountKeys): Promise<bigint> {
-    const response = await this.rest(`/cosmos/bank/v1beta1/spendable_balances/${account.cosmosAddress}/by_denom?denom=uqor`);
-    if (response.balance?.denom !== 'uqor' || !/^\d+$/.test(response.balance?.amount ?? '')) throw new Error('Could not read spendable QOR balance.');
+  private async balance(account: DerivedAccountKeys, token: AmmAsset = "QOR"): Promise<bigint> {
+    const { denom } = AMM_ASSETS[token];
+    const response = await this.rest(`/cosmos/bank/v1beta1/spendable_balances/${account.cosmosAddress}/by_denom?denom=${encodeURIComponent(denom)}`);
+    if (response.balance?.denom !== denom || !/^\d+$/.test(response.balance?.amount ?? '')) throw new Error(`Could not read spendable ${token} balance.`);
     return BigInt(response.balance.amount);
   }
 
@@ -73,10 +75,12 @@ export class QorTransferClient extends NativeTransactionClient {
     return BigInt(Math.max(1024, size)) * BigInt(params.posted_data_fee_per_byte);
   }
 
-  async prepare(account: DerivedAccountKeys, recipient: string, amount: string, note?: string, inbox?: string): Promise<QorTransferQuote> {
-    if (amount !== 'MAX' && !/^\d+(?:\.\d{1,6})?$/.test(amount)) throw new Error('Native QOR transfers support up to 6 decimal places.');
-    let units = amount === 'MAX' ? 0n : ethers.parseUnits(amount, 6);
-    if (amount !== 'MAX' && units <= 0n) throw new Error('Enter a QOR amount greater than zero.');
+  async prepare(account: DerivedAccountKeys, recipient: string, amount: string, note?: string, inbox?: string, token: AmmAsset = "QOR"): Promise<QorTransferQuote> {
+    if (!Object.hasOwn(AMM_ASSETS, token)) throw new Error("Unsupported Diana asset.");
+    const { decimals } = AMM_ASSETS[token];
+    if (amount !== 'MAX' && !new RegExp(`^\\d{1,60}(?:\\.\\d{1,${decimals}})?$`).test(amount)) throw new Error(`${token} supports up to ${decimals} decimal places.`);
+    let units = amount === 'MAX' ? 0n : ethers.parseUnits(amount, decimals);
+    if (amount !== 'MAX' && units <= 0n) throw new Error('Enter an amount greater than zero.');
     const target = recipient.trim();
     const to = ethers.getAddress(target.toLowerCase().startsWith('qor1') ? bech32ToEvmAddress(target) : target);
     if (to === ethers.ZeroAddress) throw new Error('The zero address cannot receive this transfer.');
@@ -90,16 +94,18 @@ export class QorTransferClient extends NativeTransactionClient {
     if (price <= 0n) throw new Error('Invalid network fee price.');
     const feeCap = (NATIVE_GAS_CAP * price + 10n ** 12n - 1n) / 10n ** 12n;
     if (amount === 'MAX' && note) throw new Error('Enter an exact amount for a confidential transfer.');
-    const packet = note ? await sealNote(account, evmToBech32Address(to), "transfer", units.toString(), note, this.fetchImpl) : undefined;
+    const packet = note ? await sealNote(account, evmToBech32Address(to), "transfer", transferNoteContext(token, units.toString()), note, this.fetchImpl) : undefined;
     const dataFee = packet && inbox ? await this.postFee(inbox, packet) : 0n;
     const maxFee = feeCap * (status.registered ? 1n : 2n) + dataFee;
-    if (amount === 'MAX') units = balance > maxFee ? balance - maxFee : 0n;
-    if (units <= 0n || balance < units + maxFee) throw new Error(`Insufficient QOR for the amount and up to ${ethers.formatUnits(maxFee, 6)} QOR in network/setup fees.`);
-    const normalized = ethers.formatUnits(units, 6);
+    const available = token === 'QOR' ? balance - maxFee : await this.balance(account, token);
+    if (amount === 'MAX') units = available;
+    if (balance < maxFee) throw new Error(`Insufficient QOR for up to ${ethers.formatUnits(maxFee, 6)} QOR in network/setup fees.`);
+    if (units <= 0n || units > available) throw new Error(`Insufficient ${token} after reserving network fees in QOR.`);
+    const normalized = ethers.formatUnits(units, decimals);
     return {
       id: crypto.randomUUID(), kind: 'native-qor', from: account.classicalAddress, to,
       ...(packet ? { note: { packet, inbox, dataFeeUqor: dataFee.toString() } } : {}),
-      nativeTo: evmToBech32Address(to), amount: normalized, amountUqor: units.toString(), value: parseEther(normalized).toString(),
+      nativeTo: evmToBech32Address(to), token, amount: normalized, amountUnits: units.toString(), value: parseEther(normalized).toString(),
       registrationRequired: !status.registered, setupGasPrice, setupFeeCap: feeCap.toString(),
       maxNetworkFee: ethers.formatUnits(maxFee, 6), expiresAt: Date.now() + 120_000,
     };
@@ -112,8 +118,8 @@ export class QorTransferClient extends NativeTransactionClient {
       if (quote.kind !== 'native-qor' || quote.from !== account.classicalAddress || quote.expiresAt <= Date.now()) throw new Error('The transfer review expired or changed. Review the native transfer again.');
     };
     check();
-    if (!/^\d+$/.test(quote.amountUqor) || BigInt(quote.amountUqor) <= 0n
-      || ethers.parseUnits(quote.amount, 6) !== BigInt(quote.amountUqor)
+    if (!Object.hasOwn(AMM_ASSETS, quote.token) || !/^\d+$/.test(quote.amountUnits) || BigInt(quote.amountUnits) <= 0n
+      || ethers.parseUnits(quote.amount, AMM_ASSETS[quote.token].decimals) !== BigInt(quote.amountUnits)
       || parseEther(quote.amount).toString() !== quote.value
       || evmToBech32Address(ethers.getAddress(quote.to)) !== quote.nativeTo) throw new Error('Invalid native transfer review.');
     await this.checkNetwork();
@@ -123,21 +129,26 @@ export class QorTransferClient extends NativeTransactionClient {
       if (!inbox || !packet || (await this.postFee(inbox, packet)).toString() !== dataFeeUqor) throw new Error("The on-chain note or its fee changed. Review the transfer again.");
     };
     await checkPostingFee();
-    if (await this.balance(account) < BigInt(quote.amountUqor) + ethers.parseUnits(quote.maxNetworkFee, 6)) throw new Error('The balance changed since review. Review the transfer again.');
+    const checkFunds = async (fees: bigint) => {
+      const units = BigInt(quote.amountUnits);
+      if (await this.balance(account) < fees + (quote.token === 'QOR' ? units : 0n) ||
+          (quote.token !== 'QOR' && await this.balance(account, quote.token) < units)) throw new Error('The balance changed since review. Review the transfer again.');
+    };
+    await checkFunds(ethers.parseUnits(quote.maxNetworkFee, 6));
     if (quote.note && !quote.note.inbox) {
       check();
       try { await deliverPacket(quote.note.packet, this.fetchImpl); }
-      catch { throw new Error("Encrypted note delivery could not be verified. No QOR sent. Retry later."); }
+      catch { throw new Error(`Encrypted note delivery could not be verified. No ${quote.token} sent. Retry later.`); }
       check();
     }
     await this.ensureRegistered(account, quote.registrationRequired, quote, check, observeRegistration);
     check();
     if (await this.provider.getCode(quote.to) !== '0x') throw new Error('Contract recipients are not supported by native QOR transfers.');
-    if (await this.balance(account) < BigInt(quote.amountUqor) + BigInt(quote.setupFeeCap) + BigInt(quote.note?.dataFeeUqor ?? "0")) throw new Error('The balance changed since review. Review the transfer again.');
+    await checkFunds(BigInt(quote.setupFeeCap) + BigInt(quote.note?.dataFeeUqor ?? "0"));
     check();
     const messages = [bank.send({
       fromAddress: account.cosmosAddress, toAddress: quote.nativeTo,
-      amount: [{ denom: 'uqor', amount: quote.amountUqor }],
+      amount: [{ denom: AMM_ASSETS[quote.token].denom, amount: quote.amountUnits }],
     })];
     if (quote.note?.inbox) {
       const { inbox, packet } = quote.note;

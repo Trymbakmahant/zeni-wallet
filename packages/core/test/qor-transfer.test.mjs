@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { ethers } from 'ethers';
 import { qorechainTypes, verifyProofOfPossession, clearSignBytesCache, pqcSign, pqcVerify, hybridSignBytesV2 } from '@qorechain/sdk';
-import { deriveAccountKeys, deriveKemKeypair, derivePqcKeypair, QorTransferClient, evmToBech32Address, NativeTxError, repairPqcPublicKeyHash, parseAccountSequence, NOTE_POST } from '../dist/index.js';
+import { AMM_ASSETS, deriveAccountKeys, deriveKemKeypair, derivePqcKeypair, QorTransferClient, evmToBech32Address, NativeTxError, repairPqcPublicKeyHash, parseAccountSequence, NOTE_POST } from '../dist/index.js';
 const require = createRequire(import.meta.url);
 const sdkRequire = createRequire(require.resolve('@qorechain/sdk'));
 const { TxRaw, TxBody, AuthInfo } = sdkRequire('cosmjs-types/cosmos/tx/v1beta1/tx');
@@ -44,7 +44,10 @@ function fixture(options = {}) {
       if (options.statusFailure) return json({ message: 'unavailable' }, 503);
       return json(state.registered ? { found: true, account: { public_key: ethers.encodeBase64(options.mismatch ? new Uint8Array(2592) : keypair.publicKey), possession_proven: options.possessionProven ?? true } } : { found: false });
     }
-    if (path.endsWith('/by_denom')) return json({ balance: { denom: 'uqor', amount: state.balance } });
+    if (path.endsWith('/by_denom')) {
+      const denom = new URL(url).searchParams.get('denom');
+      return json({ balance: { denom, amount: denom === 'uqor' ? state.balance : options.assetBalance ?? '0' } });
+    }
     if (path.endsWith('/feemarket/v1/params')) return json({ params: { min_gas_price: '100000000000' } });
     if (path.endsWith('/protocol_features')) return json({ features: [{ name: 'pqc-sign-bytes-v2', enabled: true, known: true }] });
     if (path.includes('/auth/v1beta1/accounts/')) return json({ account: { account_number: '15980', sequence: state.sequence.toString() } });
@@ -72,7 +75,7 @@ function fixture(options = {}) {
         const transfer = MsgSend.decode(message.value);
         assert.equal(transfer.fromAddress, account.cosmosAddress);
         assert.equal(transfer.toAddress, evmToBech32Address(recipient));
-        assert.deepEqual(transfer.amount, [{ denom: 'uqor', amount: options.units ?? '1000000' }]);
+        assert.deepEqual(transfer.amount, [{ denom: AMM_ASSETS[options.token ?? 'QOR'].denom, amount: options.units ?? '1000000' }]);
         if (options.relay) {
           assert.equal(body.messages.length, 1);
           assert.equal(body.memo, 'zeni:note:relay1:' + ethers.sha256(ethers.toUtf8Bytes(state.packet)));
@@ -193,7 +196,7 @@ test('six-decimal precision is exact; smaller amounts cannot silently round', as
   const { client, state, observe } = fixture({ registered: true, units: '1' });
   for (const amount of ['0.0000001', '1.1234567', '0', '-1']) await assert.rejects(client.prepare(account, recipient, amount));
   const quote = await client.prepare(account, evmToBech32Address(recipient), '0.000001');
-  assert.equal(quote.amountUqor, '1');
+  assert.equal(quote.amountUnits, '1');
   await client.send(account, quote, () => {}, observe, observe);
   assert.equal(state.native.length, 1);
 });
@@ -202,6 +205,18 @@ test('MAX leaves the full reviewed native fee reserve', async () => {
   const quote = await client.prepare(account, recipient, 'MAX');
   assert.equal(ethers.parseUnits(quote.amount, 6) + ethers.parseUnits(quote.maxNetworkFee, 6), 10000000n);
 });
+for (const [token, amount] of [['fUSD','0.000001'],['fBTC','0.00000001'],['fETH','0.000000000000000001']]) {
+  test(`${token} pays exactly one token base unit and binds the receipt to the asset`, async () => {
+    const {client,state,observe} = fixture({registered:true, relay:true, token, units:'1',assetBalance:'1'});
+    const quote = await client.prepare(account, recipient, amount, 'A token receipt', undefined, token);
+    assert.equal(JSON.parse(quote.note.packet)[3], `${token}:1`);
+    await client.send(account, quote, ()=>{}, observe, observe);
+    assert.equal(state.native.length,1);
+    const poor = fixture({registered:true,balance:'1',assetBalance:'100000000'});
+    await assert.rejects(poor.client.prepare(account,recipient,'MAX',undefined,undefined,token),/Insufficient QOR/);
+    assert.equal(poor.state.native.length,0);
+  });
+}
 for (const registered of [false, true]) for (const options of [{ checkCode: 5 }, { deliverCode: 5 }, { simulatedGas: '900000' }]) test(`chain/fee refusal cannot fall back to EVM (registered=${registered}): ${JSON.stringify(options)}`, async () => {
   const { client, state, observe } = fixture({ registered, ...options });
   const quote = await client.prepare(account, recipient, '1');

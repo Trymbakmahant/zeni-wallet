@@ -30,7 +30,7 @@ test('notes persist across relay instances, deduplicate, and never accept a mism
     return Response.json(entry ? [{packet:entry}] : []);
   });
   const { api } = await fixture(t, { noteStore: store });
-  for (const [purpose, ctx] of [['transfer','5'], ['split',`${crypto.randomUUID()}:0.5`]]) {
+  for (const [purpose, ctx] of [['transfer','5'], ['transfer','fUSD:1250000'], ['split',`${crypto.randomUUID()}:0.5`]]) {
     const a = 'qor1'+'a'.repeat(38), b = 'qor1'+'b'.repeat(38);
     const packet = JSON.stringify(['zeni-note/1','qorechain-diana',purpose,ctx,a,b,...[1568,12,17,4627].map(n=>randomBytes(n).toString('base64'))]);
     const path = '/v1/notes/'+digestOf(packet);
@@ -41,7 +41,7 @@ test('notes persist across relay instances, deduplicate, and never accept a mism
     assert.equal((await api('/v1/notes/0x'+'a'.repeat(64),'POST',{packet})).status,400);
     assert.equal((await api(path,'DELETE')).status,405);
   }
-  assert.equal(rows.size,2);
+  assert.equal(rows.size,3);
   const plain = 'my secret', path = '/v1/notes/'+digestOf(plain);
   assert.equal((await api(path,'POST',{packet:plain})).status,400);
   assert.equal((await (await fixture(t)).api(path)).status,503);

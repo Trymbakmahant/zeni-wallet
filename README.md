@@ -17,7 +17,7 @@ Zeni puts QoreChain's native signing and authorization flows inside the wallet. 
 | Capability | What Zeni provides |
 | --- | --- |
 | Two keys, one wallet | Classical `secp256k1` and post-quantum `ML-DSA-87` keys, with PQ key registration when needed. |
-| Native QOR transfers | Native bank transfers signed with both classical and post-quantum signatures. |
+| Native bank transfers | Send QOR, fUSD, fETH or fBTC from the spendable Diana bank balance with hybrid signatures and optional private notes. Fees are always in QOR. |
 | Encrypted apps | [Zeni Split and confidential payment notes](docs/ENCRYPTED_APPS.md) encrypt expense details to registered ML-KEM-1024 recipients. |
 | Native swaps | Reviewed quotes, price impact, and an enforced minimum output through Diana's native AMM. |
 | Contract calls and deployment | Extension v0.1.4 handles PQ authorization setup, transaction review, signing, and broadcasting. |

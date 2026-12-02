@@ -1,5 +1,5 @@
 import { Transaction, decodeBase64, formatUnits, getAddress, sha256, toUtf8String } from 'ethers';
-import { AMM_ASSETS, QORECHAIN_CONFIG } from '../account/constants.js';
+import { AMM_ASSETS, QORECHAIN_CONFIG, transferNoteContext, type AmmAsset } from '../account/constants.js';
 import { evmToBech32Address } from '../crypto/derivation.js';
 import { NOTE_POST } from './native-transaction.js';
 
@@ -119,18 +119,22 @@ export function parseAccountActivity(body: any, receipt: any, evmAddress: string
   const [send, post] = messages;
   let encryptedNote: AccountActivity['encryptedNote'];
   const memo = body?.body?.memo;
+  const paymentCoin = send?.amount?.length === 1 ? send.amount[0] : null;
+  const symbol = (Object.keys(AMM_ASSETS) as AmmAsset[]).find(s => AMM_ASSETS[s].denom === paymentCoin?.denom);
+  const context = symbol && typeof paymentCoin.amount === 'string' && /^[1-9]\d{0,77}$/.test(paymentCoin.amount)
+    ? transferNoteContext(symbol, paymentCoin.amount) : undefined;
   const noteFileRef = !failed && messages.length === 1 && send?.['@type'] === '/cosmos.bank.v1beta1.MsgSend' &&
-    send.to_address === native && send.amount?.length === 1 && send.amount[0]?.denom === 'uqor' &&
+    send.to_address === native && context &&
     typeof memo === 'string' && /^zeni:note:(?:relay1|v1):0x[0-9a-f]{64}$/.test(memo)
-    ? { digest: memo.split(':')[3], relay: memo.startsWith('zeni:note:relay1:'), sender: send.from_address, units: send.amount[0].amount } : undefined;
+    ? { digest: memo.split(':')[3], relay: memo.startsWith('zeni:note:relay1:'), sender: send.from_address, units: context } : undefined;
   if (!failed && messages.length === 2 && send?.['@type'] === '/cosmos.bank.v1beta1.MsgSend' &&
-      send.to_address === native && send.amount?.length === 1 && send.amount[0].denom === 'uqor' &&
+      send.to_address === native && context &&
       post?.['@type'] === NOTE_POST && post.poster === send.from_address && typeof post.data === 'string' && post.data.length <= 22000) {
     try {
       const data = decodeBase64(post.data);
       if (body.body.memo === `zeni:note:v1:${sha256(data)}`) {
         const packet = toUtf8String(data);
-        if (packet.startsWith('["zeni-note/1",')) encryptedNote = { packet, sender: post.poster, units: send.amount[0].amount };
+        if (packet.startsWith('["zeni-note/1",')) encryptedNote = { packet, sender: post.poster, units: context };
       }
     } catch { /* Other rollup posts are not payment notes. */ }
   }

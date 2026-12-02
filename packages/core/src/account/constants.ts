@@ -34,6 +34,11 @@ export const AMM_ASSETS = {
 } as const;
 export type AmmAsset = keyof typeof AMM_ASSETS;
 
+export function transferNoteContext(token: AmmAsset, units: string) {
+  // Preserve the original QOR transcript. Other assets are scoped to the fixed Diana asset registry.
+  return token === "QOR" ? units : `${token}:${units}`;
+}
+
 export function transactionExplorerUrl(hash: string): string {
   if (!/^[a-fA-F0-9]{64}$/.test(hash)) throw new Error("Invalid transaction hash.");
   return `${QORECHAIN_CONFIG.blockExplorerUrls[0]}/tx/${hash}`;

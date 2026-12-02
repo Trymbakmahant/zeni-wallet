@@ -11,7 +11,7 @@ export function validPacket(packet) {
     return bytes.length >= min && bytes.length <= max && bytes.toString('base64') === s;
   };
   return p[0] === 'zeni-note/1' && p[1] === 'qorechain-diana' &&
-    (p[2] === 'transfer' ? /^\d{1,78}$/.test(p[3]) : p[2] === 'split' && /^[0-9a-f-]{36}:\d{1,18}(?:\.\d{1,6})?$/.test(p[3])) &&
+    (p[2] === 'transfer' ? /^(?:(?:fUSD|fETH|fBTC):)?\d{1,78}$/.test(p[3]) : p[2] === 'split' && /^[0-9a-f-]{36}:\d{1,18}(?:\.\d{1,6})?$/.test(p[3])) &&
     [p[4], p[5]].every(a => /^qor1[a-z0-9]{38}$/.test(a)) && b64(p[6],1568,1568) && b64(p[7],12,12) &&
     b64(p[8],17,4112) && b64(p[9],4627,4627);
 }
