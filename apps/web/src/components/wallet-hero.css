@@ -41,9 +41,12 @@
 .wallet-colophon { border-top: 1px solid #d3c3b5; padding-top: 18px; }
 .wallet-colophon h2 { font-size: clamp(21px, 2.5vw, 32px); line-height: 1.16; font-weight: 560; letter-spacing: -.045em; }
 .wallet-colophon p { margin-top: 7px; max-width: 58ch; color: #67574a; line-height: 1.5; }
-.wallet-platforms { flex-shrink: 0; }
+.wallet-platforms { flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; row-gap: 10px; }
 .wallet-platforms a { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; font-size: 14px; font-weight: 600; }
 .wallet-platforms .framer-btn-orange { padding: 10px 17px; color: white; }
+.wallet-telegram-button { padding: 10px 15px; border: 1px solid #d7c5b6; border-radius: 14px; background: rgba(255,255,255,.62); color: #281e18; text-decoration: none; transition: border-color .2s, background .2s; }
+.wallet-telegram-button svg { color: #229ed9; }
+.wallet-telegram-button:hover { border-color: #229ed9; background: #f2fbff; }
 .wallet-platforms a:last-child { text-decoration: underline; text-underline-offset: 4px; }
 .wallet-platforms a:focus-visible { outline: 2px solid #aa411e; outline-offset: 4px; }
 @media (max-width: 740px) { .wallet-colophon { flex-direction: column; align-items: flex-start; } }

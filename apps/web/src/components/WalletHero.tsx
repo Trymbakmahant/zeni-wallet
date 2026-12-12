@@ -1,7 +1,9 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { ArrowUpRight, Smartphone } from 'lucide-react';
+import { ArrowUpRight, Send, Smartphone } from 'lucide-react';
 import { Chrome } from './BrandIcons';
 import './wallet-hero.css';
+
+const TELEGRAM_COMMUNITY = 'https://t.me/+CFrys5rb5uhlYjFl';
 
 const views = [
   { words: ['Zeni','Wallet'], label: 'Portfolio', amount: 'Your portfolio', tiles: [['QOR','100'],['fUSD','24'],['fETH','0.5']], boxes: [[0,1,76,59],[2,62,47,37],[51,50,49,49]] },
@@ -66,6 +68,7 @@ export function WalletHero({ storeUrl }: { storeUrl: string }) {
           <p>Send and swap tokens, split bills, and connect to apps. Your keys stay on your device. <a className="underline underline-offset-4" href="/presentation">Explore the Zeni presentation →</a></p></div>
         <div className="wallet-platforms">
           <a className="framer-btn-orange" href={storeUrl} target="_blank" rel="noreferrer"><Chrome size={17} />Add to Chrome</a>
+          <a className="wallet-telegram-button" href={TELEGRAM_COMMUNITY} target="_blank" rel="noreferrer"><Send size={15} />Join Telegram</a>
           <a href="https://github.com/Trymbakmahant/zeni-wallet#build-the-ios-app"><Smartphone size={16} />iOS setup <ArrowUpRight size={14} /></a>
         </div>
       </div>
