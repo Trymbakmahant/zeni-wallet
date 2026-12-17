@@ -4,6 +4,8 @@
 
 **Public payment. Private note.**
 
+[Developer guide: Ethereum EIP-8141 transactions on Hegota devnet-0](docs/MULTICHAIN_PQ.md#ethereum-first-hegota)
+
 Send 12 QOR with a note for dinner. Anyone can see the transfer; only the recipient's wallet can open the note. Zeni is a self-custody **iPhone and Chrome wallet for QoreChain Diana testnet**. Friends can pay a `.zeni` name or split a bill without publishing the receipt text.
 
 [Website](https://zeni-wallet.vercel.app) · [Chrome Web Store](https://chromewebstore.google.com/detail/zeni-wallet-%E2%80%94-qorechain-t/aobipbcjmngbpdhocfdgbcpgfdphlikc) · [Developer docs](https://zeni-wallet.vercel.app/docs) · [Vault demo](https://zeni-wallet.vercel.app/vault) · [QoreChain project](https://build.qorechain.io/p/zeni-wallet)

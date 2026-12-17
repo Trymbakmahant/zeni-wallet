@@ -39,6 +39,7 @@ import {
   type SplitIntent, validateSplit, createSplit, openSplit, parseSplitUrl, splitUrl, deliverPacket, deliverSplitRequests, readSplitHistory,
 } from "@zeni/core";
 import { ethers, formatEther, parseEther } from "ethers";
+import { hegotaIntent, hegotaKey, sendHegotaTransaction, type HegotaIntent } from "@zeni/core/hegota";
 
 interface PendingRequest {
   internalId: string;
@@ -48,7 +49,7 @@ interface PendingRequest {
   favIconUrl?: string;
   payload: { method: string; params?: any[] };
   account?: string;
-  intent?: DappIntent | SplitIntent;
+  intent?: DappIntent | SplitIntent | HegotaIntent;
   quote?: QorTransferQuote | EvmQuote;
   quoteVersion?: number;
   state: "PENDING" | "APPROVED" | "SIGNING" | "SUBMITTED" | "CONFIRMED" | "FAILED";
@@ -423,6 +424,8 @@ class BackgroundController {
         port.postMessage({ clientReqId, result: null });
         break;
       }
+      case "zeni_getHegotaKey":
+      case "zeni_sendHegotaTransaction":
       case "eth_sendTransaction":
       case "zeni_createSplit":
       case "zeni_openSplit":
@@ -434,10 +437,14 @@ class BackgroundController {
           port.postMessage({ clientReqId, error: { code: 4100, message: "Unlock Zeni and connect this website before signing." } });
           return;
         }
-        let intent: DappIntent | SplitIntent;
+        let intent: DappIntent | SplitIntent | HegotaIntent;
         try {
           if (JSON.stringify(payload.params)?.length > MAX_DAPP_REQUEST_BYTES) throw new Error("Request parameters are too large.");
-          intent = ["zeni_createSplit", "zeni_openSplit"].includes(payload.method) ? validateSplit(payload.method, payload.params) : validateDappRequest(payload.method, payload.params, active.classicalAddress);
+          if (payload.method === "zeni_getHegotaKey" || payload.method === "zeni_sendHegotaTransaction") {
+            intent = hegotaIntent(payload.method, payload.params, active.classicalAddress);
+          } else {
+            intent = ["zeni_createSplit", "zeni_openSplit"].includes(payload.method) ? validateSplit(payload.method, payload.params) : validateDappRequest(payload.method, payload.params, active.classicalAddress);
+          }
         } catch (error: any) {
           port.postMessage({ clientReqId, error: { code: -32602, message: error.message } });
           return;
@@ -460,7 +467,7 @@ class BackgroundController {
     clientReqId: number,
     origin: string,
     payload: { method: string; params?: any[] },
-    account?: string, intent?: DappIntent | SplitIntent
+    account?: string, intent?: DappIntent | SplitIntent | HegotaIntent
   ) {
     this.expireApprovals();
     if (this.vaultMutationInProgress || this.approvalInProgress || this.pendingRequests.size >= 5 || Array.from(this.pendingRequests.values()).some((r) => r.origin === origin)) {
@@ -837,7 +844,15 @@ class BackgroundController {
             assertCurrent();
             this.resetAutoLock();
             let result: unknown;
-            if (pending.intent.kind === "createSplit") {
+            if (pending.intent.kind === "hegota" || pending.intent.kind === "hegotaKey") {
+              const account = {
+                mnemonic: this.unlockedVault!.mnemonic, index: this.unlockedVault!.activeAccountIndex,
+                classicalPrivateKey: active!.classicalPrivateKey,
+              };
+              result = pending.intent.kind === "hegotaKey" ? hegotaKey(account)
+                : await sendHegotaTransaction(pending.intent, account, assertCurrent);
+              assertCurrent();
+            } else if (pending.intent.kind === "createSplit") {
               result = await createSplit(active!, pending.intent.draft, assertCurrent);
             } else if (pending.intent.kind === "openSplit") {
               result = await openSplit(active!, pending.intent.link);

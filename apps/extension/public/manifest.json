@@ -53,12 +53,13 @@
     "storage"
   ],
   "host_permissions": [
+    "https://rpc.hegota-devnet-0.ethpandaops.io/*",
     "https://api-testnet.qore.host/*",
     "https://evm-testnet.qore.host/*",
     "https://zeni-wallet.onrender.com/*"
   ],
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://evm-testnet.qore.host https://api-testnet.qore.host https://zeni-wallet.onrender.com"
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://evm-testnet.qore.host https://api-testnet.qore.host https://zeni-wallet.onrender.com https://rpc.hegota-devnet-0.ethpandaops.io"
   },
   "minimum_chrome_version": "124"
 }

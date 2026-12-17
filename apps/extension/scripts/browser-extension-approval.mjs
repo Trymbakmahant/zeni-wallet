@@ -48,7 +48,7 @@ try {
   const workerTarget = await until(async () => (await targets()).find(target => target.type === 'service_worker' && target.url.endsWith('/background.js')), 'extension service worker');
   const worker = await connect(workerTarget.webSocketDebuggerUrl);
   await worker.call('Network.enable');
-  await worker.call('Network.setBlockedURLs', { urls: ['https://api-testnet.qore.host/*', 'https://evm-testnet.qore.host/*'] });
+  await worker.call('Network.setBlockedURLs', { urls: ['https://api-testnet.qore.host/*', 'https://evm-testnet.qore.host/*', 'https://rpc.hegota-devnet-0.ethpandaops.io/*'] });
   const base = workerTarget.url.slice(0, -'background.js'.length);
   async function newPage(url) {
     const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' })).json();
@@ -90,6 +90,16 @@ try {
   await click(review, 'Approve');
   const signature = await until(() => page.evaluate('window.result'), 'message signature');
   assert.equal(verifyMessage('Hello Zeni', signature), address);
+  const hegota = { chainId: '0x2a0f1895', from: address };
+  await request('zeni_getHegotaKey', [hegota]);
+  await until(() => review.evaluate("document.body.innerText.includes('Share leanSPHINCS public key')"), 'PQ key review');
+  await click(review, 'Approve');
+  const pk = await until(() => page.evaluate('window.result'), 'devnet public key');
+  assert.match(pk.publicKey, /^0x[0-9a-f]{72}$/);
+  await request('zeni_sendHegotaTransaction', [{ ...hegota, to: '0x' + '22'.repeat(20), value: '0x1' }]);
+  await until(() => review.evaluate("document.body.innerText.includes('Send EIP-8141 transaction?') && document.body.innerText.includes('0.01 test ETH')"), 'devnet review');
+  await click(review, 'Reject');
+  assert.equal((await until(() => page.evaluate('window.failure'), 'devnet rejection')).code, 4001);
   await control.evaluate(`(async () => { const contexts = await chrome.runtime.getContexts({documentUrls:[${JSON.stringify(first.url)}]}); await chrome.windows.remove(contexts[0].windowId); return true; })()`);
   await until(async () => !(await targets()).some(target => target.id === first.id), 'review window closed');
   await request('zeni_sendQor', [{ from: address, to: '0x2222222222222222222222222222222222222222', value: '0xde0b6b3a7640000', chainId: '0x2648' }]);

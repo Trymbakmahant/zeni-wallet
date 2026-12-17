@@ -19,9 +19,10 @@ Zeni operates as a **non-custodial, client-side Web3 wallet**:
 
 ### 2. Permissions & External Network Communications
 
-The Extension requires specific permissions to interact with the QoreChain blockchain:
+The Extension requires specific permissions to interact with blockchain networks:
 
 - **`storage`**: Used solely to persist your password-encrypted vault, network preferences, and local transaction cache on your device.
+- **Hegota devnet (`https://rpc.hegota-devnet-0.ethpandaops.io/*`)**: After approval of an experimental Ethereum transaction, Zeni queries this RPC for network and account state and submits the signed transaction. The operator can see your IP and address. Both proofs, including the leanSPHINCS public key, become public on inclusion. A connected site can also request the public key separately with approval.
 - **Host Permissions (`https://api-testnet.qore.host/*`, `https://evm-testnet.qore.host/*`)**: Used exclusively to query public blockchain nodes (reading account balances, nonces, and gas prices) and to broadcast signed transactions when you explicitly authorize them.
 - **Content Scripts (`<all_urls>`)**: Used solely to inject the standard in-page Web3 provider (`window.zeni`) into web pages, allowing decentralized applications (dApps) to request connection and signature requests. Zeni never reads, alters, or stores webpage contents.
 
